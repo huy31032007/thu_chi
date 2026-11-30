@@ -1,58 +1,91 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { evalExpr } from '../core/parser/expr';
 import { fmtK, speakVnd, toK } from '../core/money';
+import { evalExpr } from '../core/parser/expr';
 
-const svg = { width: '24px', height: '24px', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'aria-hidden': true } as const;
+const base = (size = 24, sw = 1.8) => ({
+  width: size,
+  height: size,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': sw,
+  'stroke-linecap': 'round' as const,
+  'stroke-linejoin': 'round' as const,
+  'aria-hidden': true as const,
+});
 
 export const IconToday = () => (
-  <svg {...svg}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
+  <svg {...base(26)}>
+    <rect x="3.5" y="4.5" width="17" height="16" rx="3" />
+    <path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4" />
+    <circle cx="12" cy="15" r="2" fill="currentColor" stroke="none" />
   </svg>
 );
 export const IconPlan = () => (
-  <svg {...svg}>
-    <rect x="5" y="3" width="14" height="18" rx="2" />
-    <path d="M9 8h6M9 12h6M9 16h3" />
+  <svg {...base(26)}>
+    <rect x="5" y="3" width="14" height="18" rx="3" />
+    <path d="M8.5 8h7M8.5 12h7M8.5 16h4" />
   </svg>
 );
 export const IconCal = () => (
-  <svg {...svg}>
-    <rect x="3" y="5" width="18" height="16" rx="2" />
-    <path d="M3 10h18M8 3v4M16 3v4" />
+  <svg {...base(26)}>
+    <path d="M4 17l4.5-5 3.5 3 6-7" />
+    <path d="M4 20.5h16" />
   </svg>
 );
 export const IconGear = () => (
-  <svg {...svg} width={22} height={22}>
+  <svg {...base(22)}>
     <circle cx="12" cy="12" r="3" />
     <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 15H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 4V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3z" />
   </svg>
 );
 export const IconClose = () => (
-  <svg {...svg} width={16} height={16} stroke-width={2.4}>
+  <svg {...base(12, 2.6)}>
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 );
 export const IconWarn = () => (
-  <svg {...svg} width={16} height={16} stroke-width={2}>
+  <svg {...base(20, 2)}>
     <path d="M12 9v4M12 17h.01" />
     <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
   </svg>
 );
+export const IconCard = () => (
+  <svg {...base(20, 2)}>
+    <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+    <path d="M2.5 10h19" />
+  </svg>
+);
+export const IconCalendarDot = () => (
+  <svg {...base(20, 2)}>
+    <rect x="3.5" y="4.5" width="17" height="16" rx="3" />
+    <path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4" />
+  </svg>
+);
 export const IconClock = () => (
-  <svg {...svg} width={20} height={20}>
+  <svg {...base(20, 2)}>
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7v5l3 2" />
   </svg>
 );
-export const IconChevron = ({ left }: { left?: boolean }) => (
-  <svg {...svg} width={20} height={20} stroke-width={2.2}>
+export const IconChevron = ({ left, size = 20 }: { left?: boolean; size?: number }) => (
+  <svg {...base(size, 2.4)}>
     <path d={left ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
   </svg>
 );
+export const IconPlus = () => (
+  <svg {...base(18, 2.6)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+export const IconCheck = () => (
+  <svg {...base(14, 3)}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+);
 
-/** Số tiền kèm nhãn đọc cho VoiceOver ("2 triệu 900 nghìn đồng"). */
+/** Số tiền + nhãn đọc cho VoiceOver ("2 triệu 900 nghìn đồng"). */
 export function Money({ v, sign, class: cls }: { v: number; sign?: boolean; class?: string }) {
   return (
     <span class={cls} aria-label={(sign && v > 0 ? 'cộng ' : '') + speakVnd(v)}>
@@ -62,11 +95,15 @@ export function Money({ v, sign, class: cls }: { v: number; sign?: boolean; clas
 }
 
 /** Số kiểu Notes, không hậu tố: 1.375.000 → "1.375". */
-export function NoteNum({ v }: { v: number }) {
-  return <span aria-label={speakVnd(v)}>{(v < 0 ? '−' : '') + toK(v)}</span>;
+export function NoteNum({ v, class: cls }: { v: number; class?: string }) {
+  return (
+    <span class={cls} aria-label={speakVnd(v)}>
+      {(v < 0 ? '−' : '') + toK(v)}
+    </span>
+  );
 }
 
-/** "1tr6", "200", "35k" → đồng; trả về null nếu không hiểu. */
+/** "1tr6", "200", "35k" → đồng; null nếu không hiểu. */
 export function parseMoneyInput(s: string): number | null {
   if (!s.trim()) return null;
   try {
@@ -76,39 +113,106 @@ export function parseMoneyInput(s: string): number | null {
   }
 }
 
-export function Sheet({
-  onClose,
-  labelledBy,
-  children,
+/** Giá trị đồng → chuỗi để sửa trong ô nhập (đơn vị nghìn). */
+export function toInput(v: number): string {
+  return toK(v).replace(/\./g, '').replace(',', '.');
+}
+
+export function haptic() {
+  try {
+    navigator.vibrate?.(8);
+  } catch {
+    /* iOS Safari không hỗ trợ */
+  }
+}
+
+export function Check({ on }: { on: boolean }) {
+  return (
+    <span class={'check' + (on ? ' on' : '')} aria-hidden="true">
+      <IconCheck />
+    </span>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
 }: {
-  onClose: () => void;
-  labelledBy: string;
-  children: ComponentChildren;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+  label: string;
 }) {
+  const i = Math.max(
+    0,
+    options.findIndex(([k]) => k === value),
+  );
+  return (
+    <div class="seg" role="group" aria-label={label}>
+      <span
+        class="seg-thumb"
+        aria-hidden="true"
+        style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
+      />
+      {options.map(([k, l]) => (
+        <button type="button" key={k} aria-pressed={k === value} onClick={() => onChange(k)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function CloseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button class="close" aria-label="Đóng" onClick={onClick}>
+      <IconClose />
+    </button>
+  );
+}
+
+/**
+ * Bảng trượt kiểu iOS: grabber, bo góc 24px, vuốt xuống / chạm nền / Escape để đóng,
+ * tự nâng lên trên bàn phím ảo (visualViewport).
+ */
+export function Sheet({ onClose, labelledBy, children }: { onClose: () => void; labelledBy: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
-  const startY = useRef<number | null>(null);
+  const drag = useRef<{ y: number; dy: number } | null>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
-    const first = ref.current?.querySelector<HTMLElement>('[data-autofocus], button, input, textarea, select');
+    const el = ref.current;
+    const first = el?.querySelector<HTMLElement>('[data-autofocus]') ?? el?.querySelector<HTMLElement>('h1, [tabindex="-1"]');
     first?.focus({ preventScroll: true });
     document.body.style.overflow = 'hidden';
+    const vv = window.visualViewport;
+    const onVV = () => {
+      if (!el || !vv) return;
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      el.style.setProperty('--kb', `${kb}px`);
+      el.style.setProperty('--vvh', `${vv.height}px`);
+    };
+    vv?.addEventListener('resize', onVV);
+    vv?.addEventListener('scroll', onVV);
+    onVV();
     return () => {
       document.removeEventListener('keydown', onKey);
+      vv?.removeEventListener('resize', onVV);
+      vv?.removeEventListener('scroll', onVV);
       document.body.style.overflow = '';
       prev?.focus?.({ preventScroll: true });
     };
   }, []);
+
+  const setY = (y: number) => {
+    if (ref.current) ref.current.style.transform = y ? `translateY(${y}px)` : '';
+  };
+
   return (
-    <div
-      class="scrim"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
         class="sheet"
         role="dialog"
@@ -116,11 +220,21 @@ export function Sheet({
         aria-labelledby={labelledBy}
         ref={ref}
         onTouchStart={(e) => {
-          if ((ref.current?.scrollTop ?? 0) <= 0) startY.current = e.touches[0].clientY;
+          if ((ref.current?.scrollTop ?? 0) <= 0) drag.current = { y: e.touches[0].clientY, dy: 0 };
         }}
-        onTouchEnd={(e) => {
-          if (startY.current !== null && e.changedTouches[0].clientY - startY.current > 90) onClose();
-          startY.current = null;
+        onTouchMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          d.dy = Math.max(0, e.touches[0].clientY - d.y);
+          if (ref.current) ref.current.style.transition = 'none';
+          setY(d.dy);
+        }}
+        onTouchEnd={() => {
+          const d = drag.current;
+          drag.current = null;
+          if (ref.current) ref.current.style.transition = '';
+          if (d && d.dy > 110) onClose();
+          else setY(0);
         }}
       >
         <div class="grabber" aria-hidden="true" />
@@ -130,18 +244,13 @@ export function Sheet({
   );
 }
 
-export function CloseButton({ onClick }: { onClick: () => void }) {
+export function SheetTop({ id, title, onClose, lead }: { id: string; title: string; onClose: () => void; lead?: boolean }) {
   return (
-    <button class="icon-btn close" aria-label="Đóng" onClick={onClick}>
-      <IconClose />
-    </button>
+    <div class="sheet-top">
+      <h1 id={id} tabIndex={-1} class={lead ? 'lead' : ''}>
+        {title}
+      </h1>
+      <CloseButton onClick={onClose} />
+    </div>
   );
-}
-
-export function haptic() {
-  try {
-    navigator.vibrate?.(10);
-  } catch {
-    /* iOS Safari không hỗ trợ — bỏ qua */
-  }
 }

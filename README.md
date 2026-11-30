@@ -30,7 +30,12 @@ Thử với ngày giả: thêm `?today=2026-12-01` vào URL.
 
 ```
 src/core/            TypeScript thuần, không phụ thuộc UI (dùng lại được khi chuyển sang Expo)
+  dates.ts           LocalDate "YYYY-MM-DD" tính bằng số ngày nguyên (không dùng Date → không lệch UTC+7)
   money.ts           định dạng tiền (số nguyên đồng, hiển thị "k"), đọc số cho VoiceOver
+  ledger.ts          chi nhanh, đối soát số dư, ngân sách linh hoạt (phong bì, không trừ kép)
+  autopay.ts         cảnh báo thẻ tự trừ 3 ngày tới (gồm đệm tỷ giá USD)
+  deficit.ts         gợi ý gỡ hụt: cắt theo thứ tự hoặc dời khoản không bắt buộc (tối đa 2 cách)
+  rollover.ts        chốt tháng: thu/chi thực tế, phần dư, đề xuất chia quỹ/chứng khoán
   parser/expr.ts     tính biểu thức: hậu tố k/tr/củ/đ, 1tr6, 1.375, ×, + − /, ngoặc (shunting-yard, không eval)
   parser/line.ts     tách nhãn + số tiền, viết tắt (ngy → Người yêu)
   parser/note.ts     dán nguyên ghi chú Notes → kế hoạch 3 nhóm, bỏ dòng tổng
@@ -38,7 +43,7 @@ src/core/            TypeScript thuần, không phụ thuộc UI (dùng lại đ
   engine.ts          ngân sách tháng: thu/chi/phần còn lại/khoản hứng dư, chia đôi quỹ dự phòng, cắt khi hụt
   cashflow.ts        lần phát sinh theo ngày, dự phóng số dư (Bình thường/Thận trọng),
                      tiêu được hôm nay, phát hiện ngày hụt, chia khoản tiền vừa nhận
-src/app/             trạng thái, lưu IndexedDB, sao lưu JSON, xuất lịch .ics
+src/app/             state bất biến + undo, migrate.ts (schema v1→v2), derive.ts (memo), IndexedDB, sao lưu, .ics
 src/ui/              Preact: 3 tab (Hôm nay, Kế hoạch, Lịch) + bảng trượt
 tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 3.7h
 ```
@@ -49,7 +54,9 @@ tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 
 - **Tiêu được hôm nay** (`safeToSpend`): số tiền lớn nhất tiêu được hôm nay mà không ngày nào sau đó (trong 45 ngày, chế độ Thận trọng) tụt dưới **mức giữ lại**. Tương đương spec 3.7d: số dư − tiền giữ cho khoản bắt buộc/thiết yếu tới kỳ thu kế tiếp − mức giữ lại.
 - **Thận trọng**: tiền vào tính theo ngày về muộn nhất (ngày dự kiến + số ngày có thể trễ), trong cùng ngày trừ tiền ra trước.
 - **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → quỹ dự phòng → khoản linh hoạt theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
-- **Ghi chép**: chỉ kế hoạch + đánh dấu đã trả/đã nhận. Đánh dấu làm thay đổi số dư; tick "Quỹ dự phòng"/"Chứng khoán" trong bảng chia trừ tiền khỏi ví chi tiêu.
+- **Ghi chép**: kế hoạch + đánh dấu đã trả/đã nhận, cộng thêm **Chi nhanh** (`cafe 45k`) và **Đối soát số dư**. Mọi thay đổi số dư là một bút toán; tick "Quỹ dự phòng"/"Chứng khoán" trong bảng chia là bút toán chuyển ra khỏi ví chi tiêu.
+- **Ngân sách linh hoạt (phong bì)**: tiền chia vào Đi chơi/Người yêu được giữ riêng và trừ khỏi Tiêu được. Chi nhanh gắn ngân sách → số dư và tiền giữ cùng giảm → Tiêu được không đổi. Chi đột xuất → Tiêu được giảm ngay.
+- **Hoàn tác**: mọi thao tác có toast Hoàn tác 5 giây.
 
 ## Còn thiếu (cần số liệu thật)
 

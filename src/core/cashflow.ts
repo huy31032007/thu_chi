@@ -1,8 +1,8 @@
 // Cân đối dòng tiền theo ngày (spec mục 3.7).
 
-import { addDays, dateInMonth, daysInMonth, ddmm, dayNum, monthOf, weekday, type ISODate, type MonthId } from './dates';
+import { addDays, diffDays, dateInMonth, daysInMonth, ddmm, dayNum, monthOf, weekday, type ISODate, type MonthId } from './dates';
 import type { MonthSummary } from './engine';
-import type { Priority, PlanItem } from './types';
+import type { Currency, Priority, PlanItem, WalletTag } from './types';
 
 export interface Occurrence {
   /** `${monthId}:${itemId}:${index}` — giữ nguyên khi người dùng đổi ngày. */
@@ -20,8 +20,12 @@ export interface Occurrence {
   priority: Priority;
   autopay: boolean;
   account?: string;
+  wallet?: WalletTag;
+  currency: Currency;
   index: number;
   count: number;
+  /** Ngày đã bị người dùng dời (gỡ hụt). */
+  moved?: boolean;
 }
 
 export type OccState = 'done' | 'skipped';
@@ -53,6 +57,8 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
       priority: it.priority,
       autopay: it.autopay,
       account: it.account,
+      wallet: it.wallet,
+      currency: it.currency ?? 'VND',
       index,
       count,
     });
@@ -73,6 +79,18 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
     }
   }
   return out.sort((a, b) => a.expected.localeCompare(b.expected));
+}
+
+/** Ghi đè ngày của từng lần phát sinh (occId → ngày mới). Giữ nguyên độ trễ của khoản thu. */
+export type DateOverrides = Readonly<Record<string, ISODate>>;
+
+export function applyOverrides(occ: readonly Occurrence[], overrides: DateOverrides): Occurrence[] {
+  return occ.map((o) => {
+    const d = overrides[o.id];
+    if (!d) return o;
+    const grace = Math.max(0, diffDays(o.latest, o.expected));
+    return { ...o, expected: d, latest: addDays(d, grace), moved: true };
+  });
 }
 
 export type Mode = 'normal' | 'safe';
@@ -115,6 +133,11 @@ export interface ForecastInput {
   mode: Mode;
   days: number;
   floor: number;
+  /**
+   * Tiền đang giữ trong các ngân sách linh hoạt (đã được chia nhưng chưa tiêu).
+   * Coi như đã hứa chi: một ngày "dưới mức giữ lại" khi min − held < floor.
+   */
+  held?: number;
 }
 
 /** Dự phóng số dư cuối từng ngày từ hôm nay. */
@@ -139,7 +162,7 @@ export function forecast(inp: ForecastInput): ForecastDay[] {
     const end = start + outs + ins;
     const min = inp.mode === 'safe' ? Math.min(start, start + outs) : Math.min(start, end);
     run = end;
-    out.push({ date, start, end, min, low: min < inp.floor, events });
+    out.push({ date, start, end, min, low: min - (inp.held ?? 0) < inp.floor, events });
   }
   return out;
 }
@@ -149,6 +172,8 @@ export interface SafeToSpend {
   safe: number;
   /** Tiền đã giữ cho khoản sắp trả. */
   reserved: number;
+  /** Tiền đang giữ trong ngân sách linh hoạt. */
+  held: number;
   /** Ngày số dư chạm đáy (ràng buộc con số trên). */
   bindingDate?: ISODate;
 }
@@ -158,7 +183,7 @@ export interface SafeToSpend {
  * tụt dưới mức giữ lại (dùng dự phóng Thận trọng). Tương đương spec 3.7d:
  * số dư − tiền giữ cho P0/P1 tới kỳ thu kế tiếp − mức giữ lại.
  */
-export function safeToSpend(days: ForecastDay[], balance: number, floor: number): SafeToSpend {
+export function safeToSpend(days: readonly ForecastDay[], balance: number, floor: number, held = 0): SafeToSpend {
   let lowest = balance;
   let bindingDate: ISODate | undefined;
   for (const d of days) {
@@ -167,19 +192,30 @@ export function safeToSpend(days: ForecastDay[], balance: number, floor: number)
       bindingDate = d.date;
     }
   }
-  const safe = lowest - floor;
+  const safe = lowest - floor - held;
   const reserved = Math.max(0, balance - lowest);
-  return { safe, reserved, bindingDate };
+  return { safe, reserved, held, bindingDate };
 }
 
 export interface Shortfall {
+  /** Ngày đầu tiên của đợt hụt. */
   date: ISODate;
+  /** Ngày cuối cùng của đợt hụt (liên tiếp). */
+  end: ISODate;
   shortBy: number;
+  /** Số dư khả dụng thấp nhất trong đợt hụt (đã trừ tiền đang giữ). */
+  lowest: number;
   /** Khoản thu thường về trước ngày này nhưng có thể về muộn hơn. */
   riskyIncome?: Occurrence;
 }
 
-export function findShortfalls(days: ForecastDay[], floor: number, occurrences: Occurrence[], status: StatusMap): Shortfall[] {
+export function findShortfalls(
+  days: readonly ForecastDay[],
+  floor: number,
+  occurrences: readonly Occurrence[],
+  status: StatusMap,
+  held = 0,
+): Shortfall[] {
   const out: Shortfall[] = [];
   let inRun = false;
   for (const d of days) {
@@ -187,10 +223,12 @@ export function findShortfalls(days: ForecastDay[], floor: number, occurrences: 
       const riskyIncome = occurrences.find(
         (o) => o.section === 'income' && !status[o.id] && o.expected <= d.date && o.latest >= d.date,
       );
-      out.push({ date: d.date, shortBy: floor - d.min, riskyIncome });
+      out.push({ date: d.date, end: d.date, shortBy: floor + held - d.min, lowest: d.min - held, riskyIncome });
     } else if (d.low && inRun) {
       const last = out[out.length - 1];
-      last.shortBy = Math.max(last.shortBy, floor - d.min);
+      last.shortBy = Math.max(last.shortBy, floor + held - d.min);
+      last.lowest = Math.min(last.lowest, d.min - held);
+      last.end = d.date;
     }
     inRun = d.low;
   }

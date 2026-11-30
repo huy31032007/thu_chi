@@ -1,3 +1,5 @@
+import type { ISODate, MonthId } from './dates';
+
 export type Section = 'income' | 'expense' | 'allocation';
 
 /** 0 bắt buộc có hạn · 1 thiết yếu · 2 linh hoạt · 3 hứng dư/đầu tư */
@@ -6,6 +8,10 @@ export type Priority = 0 | 1 | 2 | 3;
 /** Nhóm có thể bị cắt khi hụt tiền (thứ tự cắt lưu trong cài đặt). */
 export type CutKey = 'stocks' | 'partner' | 'fun';
 
+/** Ví/thẻ tối giản. */
+export type WalletTag = 'cash' | 'bank' | 'card';
+export type Currency = 'VND' | 'USD';
+
 export type DateRule =
   | { kind: 'none' }
   | { kind: 'day'; day: number } // ngày cố định trong tháng, 29–31 ở tháng ngắn → ngày cuối tháng
@@ -13,25 +19,89 @@ export type DateRule =
   | { kind: 'weekly'; weekday: number }; // 0 = CN … 6 = T7; số lần = quantity
 
 export interface PlanItem {
-  id: string;
-  section: Section;
+  readonly id: string;
+  readonly section: Section;
   /** Nguyên văn người dùng gõ, vd "xăng 130x4". */
-  sourceText: string;
-  label: string;
-  unitAmount: number; // đồng
-  quantity: number;
-  amount: number; // đồng = unitAmount × quantity (hoặc kết quả biểu thức)
-  priority: Priority;
+  readonly sourceText: string;
+  readonly label: string;
+  readonly unitAmount: number; // đồng
+  readonly quantity: number;
+  readonly amount: number; // đồng = unitAmount × quantity (hoặc kết quả biểu thức)
+  readonly priority: Priority;
   /** Khoản hứng phần còn lại (chỉ 1 dòng/tháng, section = allocation). */
-  isRemainder: boolean;
-  cutKey?: CutKey;
-  dateRule: DateRule;
+  readonly isRemainder: boolean;
+  readonly cutKey?: CutKey;
+  readonly dateRule: DateRule;
   /** Nguồn thu có thể về trễ tối đa N ngày (dùng cho chế độ Thận trọng). */
-  graceDays: number;
-  autopay: boolean;
-  account?: string;
+  readonly graceDays: number;
+  readonly autopay: boolean;
+  /** Tên thẻ/ví hiển thị, vd "Visa". */
+  readonly account?: string;
+  readonly wallet?: WalletTag;
+  readonly currency: Currency;
   /** Đệm tỷ giá/phí thẻ cho khoản USD, vd 3 = 3%. */
-  fxBufferPct: number;
+  readonly fxBufferPct: number;
   /** Ngày đang là ví dụ do app đoán, người dùng chưa xác nhận. */
-  dateIsGuess: boolean;
+  readonly dateIsGuess: boolean;
 }
+
+// ───────────── Sổ phát sinh (ngoài kế hoạch) ─────────────
+
+/** Chi phát sinh nhanh, vd "cafe 45k". Gắn ngân sách linh hoạt hoặc chi đột xuất. */
+export interface QuickExpense {
+  readonly kind: 'expense';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  readonly amount: number; // > 0
+  readonly label: string;
+  readonly sourceText: string;
+  /** id khoản phân bổ linh hoạt (Đi chơi, Người yêu…); không có = chi đột xuất. */
+  readonly budgetItemId?: string;
+  readonly wallet?: WalletTag;
+}
+
+/** Đối soát: số dư app chỉnh cho khớp số dư thật. */
+export interface BalanceAdjustment {
+  readonly kind: 'adjust';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  /** actual − computed (có thể âm). */
+  readonly delta: number;
+  readonly actual: number;
+  readonly computed: number;
+}
+
+/** Tiền vào ngoài kế hoạch (vd thưởng, tiền lì xì). */
+export interface ExtraIncome {
+  readonly kind: 'income';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  readonly amount: number;
+  readonly label: string;
+}
+
+/** Bỏ bớt tiền đang giữ trong một ngân sách linh hoạt (gỡ hụt). */
+export interface EnvelopeRelease {
+  readonly kind: 'release';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  readonly budgetItemId: string;
+  readonly amount: number;
+}
+
+/** Chuyển ra khỏi ví chi tiêu (sang quỹ dự phòng / chứng khoán). */
+export interface TransferOut {
+  readonly kind: 'transfer';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  readonly target: 'buffer' | 'stocks';
+  readonly amount: number;
+  readonly note?: string;
+}
+
+export type LedgerEntry = QuickExpense | BalanceAdjustment | ExtraIncome | EnvelopeRelease | TransferOut;

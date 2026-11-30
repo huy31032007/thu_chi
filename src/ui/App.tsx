@@ -1,17 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Occurrence } from '../core/cashflow';
-import { type ISODate, type MonthId } from '../core/dates';
+import { monthOf, type ISODate, type MonthId } from '../core/dates';
 import type { PlanItem } from '../core/types';
-import {
-  deleteItem,
-  getState,
-  horizonOccurrences,
-  isLoaded,
-  restoreItems,
-  toggleOccurrence,
-  today,
-  useAppState,
-} from '../app/state';
+import { exportBackup } from '../app/backup';
+import { horizonOccurrences } from '../app/derive';
+import { deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
+import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, ReconcileSheet } from './ActionSheets';
 import { CalendarTab } from './CalendarTab';
 import { haptic, IconCal, IconPlan, IconToday } from './common';
 import { ItemSheet } from './ItemSheet';
@@ -26,12 +20,18 @@ type SheetState =
   | null
   | { kind: 'settings' }
   | { kind: 'split'; occId: string }
-  | { kind: 'item'; id: string }
-  | { kind: 'paste' };
+  | { kind: 'item'; month: MonthId; id: string }
+  | { kind: 'paste' }
+  | { kind: 'quick' }
+  | { kind: 'inflow' }
+  | { kind: 'reconcile' }
+  | { kind: 'deficit' }
+  | { kind: 'close' }
+  | { kind: 'addDay'; date: ISODate };
 
 interface Toast {
   text: string;
-  undo?: () => void;
+  token?: number;
 }
 
 const TAB_HASH: Record<Tab, string> = { today: '#hom-nay', plan: '#ke-hoach', cal: '#lich' };
@@ -43,98 +43,106 @@ export function App() {
   const [tab, setTabRaw] = useState<Tab>(tabFromHash());
   const [sheet, setSheet] = useState<SheetState>(null);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [planMonth, setPlanMonth] = useState<MonthId>(t.slice(0, 7));
+  const [planMonth, setPlanMonth] = useState<MonthId>(monthOf(t));
   const [calDay, setCalDay] = useState<ISODate>(t);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const showToast = (text: string, token?: number) => {
+    clearTimeout(toastTimer.current);
+    setToast({ text, token });
+    toastTimer.current = setTimeout(() => setToast(null), 5000);
+  };
 
   useEffect(() => {
     const on = () => setTabRaw(tabFromHash());
     window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
+    // Mọi thao tác có nhãn → toast kèm Hoàn tác trong 5 giây.
+    const off = onCommit((e) => showToast(e.label, e.token));
+    return () => {
+      window.removeEventListener('hashchange', on);
+      off();
+    };
   }, []);
-
-  // Mở bảng trượt thì ẩn thông báo nhỏ để không che nội dung.
-  useEffect(() => {
-    if (sheet) setToast(null);
-  }, [sheet]);
-
-  const setTab = (x: Tab) => {
-    setTabRaw(x);
-    history.replaceState(null, '', TAB_HASH[x]);
-    window.scrollTo(0, 0);
-  };
-
-  const showToast = (text: string, undo?: () => void) => {
-    clearTimeout(toastTimer.current);
-    setToast({ text, undo });
-    toastTimer.current = setTimeout(() => setToast(null), 5000);
-  };
 
   if (!isLoaded()) return null;
 
-  const findOcc = (id: string): Occurrence | undefined => horizonOccurrences(getState(), t).find((o) => o.id === id);
+  const setTab = (x: Tab) => {
+    setTabRaw(x);
+    history.replaceState(null, '', location.pathname + location.search + TAB_HASH[x]);
+    window.scrollTo(0, 0);
+  };
+  const close = () => setSheet(null);
 
   const onToggle = (o: Occurrence) => {
     haptic();
-    const wasDone = !!getState().status[o.id];
-    const opened = toggleOccurrence(o, t);
-    if (opened) {
-      setSheet({ kind: 'split', occId: o.id });
-      return;
-    }
-    if (!wasDone) {
-      showToast(`Đã đánh dấu ${o.label} ${o.section === 'income' ? 'đã nhận' : 'đã trả'}.`, () => {
-        toggleOccurrence(o, t);
-        setToast(null);
-      });
-    }
+    if (toggleOccurrence(o, t)) setSheet({ kind: 'split', occId: o.id });
   };
 
-  const onDelete = (it: PlanItem) => {
-    const before = getState().months[planMonth]?.items ?? [];
-    deleteItem(planMonth, it.id);
-    setSheet(null);
-    showToast(`Đã xoá dòng "${it.sourceText}".`, () => {
-      restoreItems(planMonth, before);
-      setToast(null);
-    });
+  const onDelete = (m: MonthId, it: PlanItem) => {
+    deleteItem(m, it);
+    close();
   };
+
+  const backup = () =>
+    exportBackup(t)
+      .then(() => showToast('Đã sao lưu.'))
+      .catch(() => undefined);
 
   const sheetEl = (() => {
     if (!sheet) return null;
-    const close = () => setSheet(null);
-    if (sheet.kind === 'settings') return <SettingsSheet s={s} t={t} onClose={close} onToast={(m) => showToast(m)} />;
-    if (sheet.kind === 'paste')
-      return (
-        <PasteSheet
-          s={s}
-          month={planMonth}
-          onClose={close}
-          onDone={(n) => {
-            close();
-            showToast(`Đã thêm ${n} dòng vào kế hoạch.`);
-          }}
-        />
-      );
-    if (sheet.kind === 'item') {
-      const it = s.months[planMonth]?.items.find((i) => i.id === sheet.id);
-      return it ? <ItemSheet s={s} month={planMonth} item={it} onClose={close} onDelete={onDelete} /> : null;
+    switch (sheet.kind) {
+      case 'settings':
+        return <SettingsSheet s={s} t={t} onClose={close} onToast={(m) => showToast(m)} onReconcile={() => setSheet({ kind: 'reconcile' })} />;
+      case 'paste':
+        return <PasteSheet s={s} month={planMonth} onClose={close} onDone={close} />;
+      case 'quick':
+        return <QuickSheet s={s} t={t} onClose={close} />;
+      case 'reconcile':
+        return <ReconcileSheet s={s} t={t} onClose={close} />;
+      case 'deficit':
+        return <DeficitSheet s={s} t={t} onClose={close} />;
+      case 'close':
+        return <CloseMonthSheet s={s} t={t} month={planMonth} onClose={close} />;
+      case 'addDay':
+        return <AddDaySheet s={s} t={t} date={sheet.date} onClose={close} />;
+      case 'inflow':
+        return (
+          <InflowSheet
+            s={s}
+            t={t}
+            onClose={close}
+            onReceive={(o) => {
+              haptic();
+              toggleOccurrence(o, t);
+              setSheet({ kind: 'split', occId: o.id });
+            }}
+            onExtra={(occId) => setSheet({ kind: 'split', occId })}
+          />
+        );
+      case 'item': {
+        const it = s.months[sheet.month]?.items.find((i) => i.id === sheet.id);
+        return it ? <ItemSheet s={s} month={sheet.month} item={it} onClose={close} onDelete={(x) => onDelete(sheet.month, x)} /> : null;
+      }
+      case 'split': {
+        const occ = horizonOccurrences(getState(), t).find((o) => o.id === sheet.occId);
+        const sp = s.splits[sheet.occId];
+        if (!sp) return null;
+        return (
+          <SplitSheet
+            s={s}
+            occId={sheet.occId}
+            occ={occ}
+            t={t}
+            onClose={close}
+            onUnreceive={() => {
+              if (occ) toggleOccurrence(occ, t);
+              else unreceiveExtra(sheet.occId);
+              close();
+            }}
+          />
+        );
+      }
     }
-    const occ = findOcc(sheet.occId);
-    if (!occ || !s.splits[occ.id]) return null;
-    return (
-      <SplitSheet
-        s={s}
-        occ={occ}
-        t={t}
-        onClose={close}
-        onUnreceive={() => {
-          toggleOccurrence(occ, t);
-          close();
-          showToast(`Đã bỏ đánh dấu ${occ.label} đã nhận.`);
-        }}
-      />
-    );
   })();
 
   return (
@@ -146,11 +154,15 @@ export function App() {
           onSettings={() => setSheet({ kind: 'settings' })}
           onToggle={onToggle}
           onOpenSplit={(id) => setSheet({ kind: 'split', occId: id })}
-          onOpenDay={(d) => {
-            setCalDay(d);
-            setTab('cal');
+          onGoPlan={() => {
+            setPlanMonth(monthOf(t));
+            setTab('plan');
           }}
-          onGoPlan={() => setTab('plan')}
+          onQuick={() => setSheet({ kind: 'quick' })}
+          onInflow={() => setSheet({ kind: 'inflow' })}
+          onReconcile={() => setSheet({ kind: 'reconcile' })}
+          onDeficit={() => setSheet({ kind: 'deficit' })}
+          onBackup={backup}
         />
       )}
       {tab === 'plan' && (
@@ -158,11 +170,28 @@ export function App() {
           s={s}
           month={planMonth}
           onMonth={setPlanMonth}
-          onEdit={(id) => setSheet({ kind: 'item', id })}
+          onEdit={(id) => setSheet({ kind: 'item', month: planMonth, id })}
           onPaste={() => setSheet({ kind: 'paste' })}
+          onClose={() => setSheet({ kind: 'close' })}
         />
       )}
-      {tab === 'cal' && <CalendarTab s={s} t={t} selected={calDay} onSelect={setCalDay} />}
+      {tab === 'cal' && (
+        <CalendarTab
+          s={s}
+          t={t}
+          selected={calDay}
+          onSelect={setCalDay}
+          onToggle={onToggle}
+          onEditItem={(month, id) => {
+            if (s.months[month]?.items.some((i) => i.id === id)) setSheet({ kind: 'item', month, id });
+            else {
+              setPlanMonth(month);
+              setTab('plan');
+            }
+          }}
+          onAddOnDay={(date) => setSheet({ kind: 'addDay', date })}
+        />
+      )}
 
       <nav class="tabbar" aria-label="Tab chính">
         <div class="tabbar-inner">
@@ -181,10 +210,19 @@ export function App() {
         </div>
       </nav>
 
-      {toast && (
+      {toast && !sheet && (
         <div class="toast" role="status">
           <span>{toast.text}</span>
-          {toast.undo && <button onClick={toast.undo}>Hoàn tác</button>}
+          {toast.token !== undefined && (
+            <button
+              onClick={() => {
+                if (toast.token !== undefined) undo(toast.token);
+                setToast(null);
+              }}
+            >
+              Hoàn tác
+            </button>
+          )}
         </div>
       )}
       {sheetEl}

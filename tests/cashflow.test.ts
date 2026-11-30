@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyOverrides,
   findShortfalls,
   forecast,
   generateOccurrences,
@@ -173,5 +174,28 @@ describe('splitInflow — chia tiền bố cho 1.600k (màn Chia khoản tiền)
     expect(byKey['buffer']).toBe(310);
     expect(byKey['Đi chơi unc'] + byKey['Người yêu']).toBe(1070);
     expect(byKey['stocks']).toBeUndefined();
+  });
+});
+
+describe('Thận trọng: cùng ngày có cả thu lẫn chi', () => {
+  it('trừ tiền ra trước rồi mới cộng tiền vào → báo hụt dù cuối ngày dư', () => {
+    const items = plan().map((i) =>
+      i.label === 'học phí' ? { ...i, dateRule: { kind: 'day' as const, day: 5 } } : i,
+    );
+    const occ = generateOccurrences(items, '2026-12').filter((o) => ['bố cho', 'học phí'].includes(o.label));
+    const safe = forecast({ balance: 500 * K, today: '2026-12-01', occurrences: occ, status: {}, mode: 'safe', days: 10, floor: 200 * K });
+    const d5 = safe[4];
+    expect(d5.min / K).toBe(500 - 1375);
+    expect(d5.end / K).toBe(500 - 1375 + 1600);
+    expect(d5.low).toBe(true);
+    const normal = forecast({ balance: 500 * K, today: '2026-12-01', occurrences: occ, status: {}, mode: 'normal', days: 10, floor: 200 * K });
+    expect(normal[4].low).toBe(false);
+  });
+
+  it('dời ngày giữ nguyên độ trễ của khoản thu', () => {
+    const occ = generateOccurrences(plan({ grace: true }), '2026-12');
+    const bo = occ.find((o) => o.label === 'bố cho')!;
+    const moved = applyOverrides(occ, { [bo.id]: '2026-12-12' }).find((o) => o.id === bo.id)!;
+    expect([moved.expected, moved.latest, moved.moved]).toEqual(['2026-12-12', '2026-12-15', true]);
   });
 });

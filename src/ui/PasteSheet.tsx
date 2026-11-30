@@ -3,7 +3,7 @@ import { monthNum, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { parseNote } from '../core/parser/note';
 import { importNote, type AppState } from '../app/state';
-import { CloseButton, Sheet } from './common';
+import { Sheet, SheetTop } from './common';
 
 export const SAMPLE_NOTE = `icloud 90
 music 35k
@@ -32,16 +32,12 @@ export function PasteSheet({ s, month, onClose, onDone }: { s: AppState; month: 
 
   return (
     <Sheet onClose={onClose} labelledBy="paste-h">
-      <div class="sheet-top">
-        <h1 id="paste-h">Dán ghi chú tháng {monthNum(month)}</h1>
-        <CloseButton onClick={onClose} />
-      </div>
+      <SheetTop id="paste-h" title={`Dán ghi chú tháng ${monthNum(month)}`} onClose={onClose} />
       <p>Chép toàn bộ ghi chú thu chi trong Notes rồi dán vào đây. Dòng "thu" bắt đầu nhóm Thu; sau dòng "còn lại" là phần chia. Dòng tổng sẽ được tính lại.</p>
       <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
         {canRead && (
           <button
-            class="link-btn"
-            style={{ padding: 0 }}
+            class="text-btn"
             onClick={async () => {
               try {
                 setText(await navigator.clipboard.readText());
@@ -53,7 +49,7 @@ export function PasteSheet({ s, month, onClose, onDone }: { s: AppState; month: 
             Dán từ bộ nhớ tạm
           </button>
         )}
-        <button class="link-btn" style={{ padding: 0 }} onClick={() => setText(SAMPLE_NOTE)}>
+        <button class="text-btn" onClick={() => setText(SAMPLE_NOTE)}>
           Dùng ghi chú mẫu
         </button>
       </div>
@@ -65,7 +61,7 @@ export function PasteSheet({ s, month, onClose, onDone }: { s: AppState; month: 
         <p aria-live="polite" style={{ fontSize: '0.875rem' }}>
           Đọc được {r.items.length} dòng: thu <span class="gold">{fmtK(total('income'))}</span>, chi <span class="gold">{fmtK(total('expense'))}</span>, chia{' '}
           <span class="gold">{fmtK(total('allocation'))}</span>.
-          {r.errors.length > 0 && <span style={{ color: 'var(--warn-ink)' }}> Không hiểu {r.errors.length} dòng: {r.errors.map((e) => `"${e.line}"`).join(', ')}.</span>}
+          {r.errors.length > 0 && <span class="red"> Không hiểu {r.errors.length} dòng: {r.errors.map((e) => `"${e.line}"`).join(', ')}.</span>}
         </p>
       )}
       <button

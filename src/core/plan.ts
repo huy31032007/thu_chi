@@ -25,6 +25,8 @@ export function makePlanItem(n: NoteItem, id: string = newId()): PlanItem {
     dateRule: c.dateRule,
     graceDays: c.graceDays,
     autopay: c.autopay,
+    wallet: c.autopay ? 'card' : undefined,
+    currency: 'VND',
     fxBufferPct: 0,
     dateIsGuess: c.dateIsGuess,
   };
