@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
+  <g font-family="-apple-system, 'SF Pro Rounded', 'Helvetica Neue', Arial, sans-serif" font-weight="700">
+    <text x="96" y="210" font-size="92" fill="#1C1C1E">thu</text>
+    <text x="96" y="318" font-size="92" fill="#1C1C1E">chi</text>
+  </g>
+  <rect x="96" y="352" width="320" height="6" rx="3" fill="#D1D1D6"/>
+  <text x="416" y="448" text-anchor="end" font-family="-apple-system, 'SF Pro Rounded', 'Helvetica Neue', Arial, sans-serif" font-weight="700" font-size="92" fill="#A8842A">=</text>
+</svg>
