@@ -1,71 +1,101 @@
-/* ═════════ Design tokens — iOS semantic colors ═════════ */
+/* ═════════ Design tokens — "Endurance & Clarity" ═════════
+   Cùng hệ thiết kế với Kho Tài Liệu: giấy alabaster × chữ slate × điểm nhấn đất nung (terracotta),
+   kính mờ, bo góc lớn, nút dạng viên thuốc. Mọi rule bên dưới chỉ lấy màu từ đây. */
 :root {
   color-scheme: light dark;
-  --bg: #f2f2f7; /* systemGroupedBackground */
-  --surface: #ffffff; /* secondarySystemGroupedBackground */
-  --sheet-bg: #f2f2f7;
+  --bg: #faf9f6; /* giấy alabaster */
+  --surface: rgba(255, 255, 255, 0.86); /* thẻ kính */
+  --surface-solid: #ffffff;
+  --sheet-bg: #faf9f6;
   --sheet-surface: #ffffff;
-  --label: #1c1c1e;
-  --label-2: rgba(60, 60, 67, 0.6);
-  --label-3: rgba(60, 60, 67, 0.3);
-  --sep: rgba(60, 60, 67, 0.29);
-  --fill: rgba(118, 118, 128, 0.12);
-  --fill-2: rgba(118, 118, 128, 0.2);
+  --label: #334155; /* slate 700 */
+  --label-2: #64748b; /* slate 500 */
+  --label-3: #94a3b8; /* slate 400 */
+  --sep: rgba(51, 65, 85, 0.1);
+  --line: rgba(51, 65, 85, 0.1);
+  --fill: rgba(51, 65, 85, 0.06);
+  --fill-2: rgba(51, 65, 85, 0.1);
   --seg-thumb: #ffffff;
-  --gold: #d48806; /* Math Notes */
-  --green: #34c759;
-  --green-ink: #248a3d; /* chữ xanh nhỏ trên nền sáng, đủ tương phản */
-  --red: #ff3b30;
-  --red-ink: #d70015;
-  --orange: #ff9500;
-  --orange-ink: #c93400;
-  --tint: #007aff;
-  --red-tint: rgba(255, 59, 48, 0.08);
-  --red-cell: rgba(255, 59, 48, 0.12);
-  --orange-tint: rgba(255, 149, 0, 0.12);
-  --tint-tint: rgba(0, 122, 255, 0.1);
+  --gold: #c9684a; /* số tiền: đất nung đậm, đủ tương phản trên giấy */
+  --green: #10b981;
+  --green-ink: #047857;
+  --red: #d6453b;
+  --red-ink: #be362d;
+  --orange: #d97706;
+  --orange-ink: #8a571d;
+  --tint: #3b4d61; /* slate sâu: liên kết, nút phụ */
+  --accent: #d97757; /* đất nung: hành động chính */
+  --accent-press: #c9684a;
+  --accent-soft: rgba(217, 119, 87, 0.1);
+  --red-tint: #fef2f2;
+  --red-cell: rgba(214, 69, 59, 0.12);
+  --orange-tint: #fcf4e8;
+  --tint-tint: rgba(59, 77, 97, 0.08);
   --on-accent: #ffffff;
-  --sel: #1c1c1e;
+  --sel: #3b4d61;
   --on-sel: #ffffff;
-  --tabbar: rgba(249, 249, 249, 0.78);
-  --scrim: rgba(0, 0, 0, 0.32);
+  --tabbar: rgba(255, 255, 255, 0.72);
+  --scrim: rgba(15, 23, 42, 0.38);
+  --grad-soft: linear-gradient(120deg, rgba(59, 77, 97, 0.06), rgba(217, 119, 87, 0.08));
+  --grad-slate: linear-gradient(135deg, #3b4d61 0%, #46607a 55%, #6e8095 100%);
+  --shadow-1: 0 1px 2px rgba(51, 65, 85, 0.06), 0 12px 30px rgba(51, 65, 85, 0.08);
+  --shadow-2: 0 26px 60px rgba(51, 65, 85, 0.14);
+  --hl: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 0.5px rgba(255, 255, 255, 0.4);
+  --ring-soft: rgba(59, 77, 97, 0.55);
+  --r-lg: 26px;
+  --r-md: 18px;
+  --r-sm: 12px;
+  --pill-r: 980px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
+  --bounce: cubic-bezier(0.34, 1.45, 0.5, 1);
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --font-rounded: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --surface: #1c1c1e;
-    --sheet-bg: #1c1c1e;
-    --sheet-surface: #2c2c2e;
-    --label: #ffffff;
-    --label-2: rgba(235, 235, 245, 0.6);
-    --label-3: rgba(235, 235, 245, 0.3);
-    --sep: rgba(84, 84, 88, 0.6);
-    --fill: rgba(118, 118, 128, 0.24);
-    --fill-2: rgba(118, 118, 128, 0.32);
-    --seg-thumb: #636366;
-    --gold: #ffd60a;
-    --green: #30d158;
-    --green-ink: #30d158;
-    --red: #ff453a;
-    --red-ink: #ff6961;
-    --orange: #ff9f0a;
-    --orange-ink: #ffb340;
-    --tint: #0a84ff;
-    --red-tint: rgba(255, 69, 58, 0.14);
-    --red-cell: rgba(255, 69, 58, 0.2);
-    --orange-tint: rgba(255, 159, 10, 0.16);
-    --tint-tint: rgba(10, 132, 255, 0.18);
-    --sel: #ffffff;
-    --on-sel: #000000;
-    --tabbar: rgba(22, 22, 23, 0.8);
-    --scrim: rgba(0, 0, 0, 0.5);
+    --bg: #1e293b; /* than chì, không đen tuyền */
+    --surface: rgba(39, 53, 72, 0.72);
+    --surface-solid: #273548;
+    --sheet-bg: #1e293b;
+    --sheet-surface: #273548;
+    --label: #e2e8f0;
+    --label-2: #94a3b8;
+    --label-3: #64748b;
+    --sep: rgba(148, 163, 184, 0.14);
+    --line: rgba(148, 163, 184, 0.14);
+    --fill: rgba(148, 163, 184, 0.1);
+    --fill-2: rgba(148, 163, 184, 0.16);
+    --seg-thumb: #3a4b62;
+    --gold: #e08b6e;
+    --green: #34d399;
+    --green-ink: #34d399;
+    --red: #f2705f;
+    --red-ink: #f98878;
+    --orange: #f4bb72;
+    --orange-ink: #f4bb72;
+    --tint: #8fa6bf;
+    --accent: #e08b6e;
+    --accent-press: #e89c82;
+    --accent-soft: rgba(224, 139, 110, 0.14);
+    --red-tint: rgba(225, 112, 85, 0.16);
+    --red-cell: rgba(242, 112, 95, 0.2);
+    --orange-tint: rgba(244, 187, 114, 0.12);
+    --tint-tint: rgba(143, 166, 191, 0.16);
+    --on-accent: #1e293b;
+    --sel: #8fa6bf;
+    --on-sel: #1e293b;
+    --tabbar: rgba(39, 53, 72, 0.72);
+    --scrim: rgba(2, 6, 23, 0.62);
+    --grad-soft: linear-gradient(120deg, rgba(143, 166, 191, 0.12), rgba(224, 139, 110, 0.1));
+    --grad-slate: linear-gradient(135deg, #a6bad0 0%, #8fa6bf 60%, #6f86a0 100%);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.5);
+    --shadow-2: 0 28px 64px rgba(0, 0, 0, 0.6);
+    --hl: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 0.5px rgba(255, 255, 255, 0.05);
+    --ring-soft: rgba(143, 166, 191, 0.6);
   }
 }
 
@@ -1085,70 +1115,339 @@ h1[tabindex='-1']:focus {
   white-space: nowrap;
 }
 
-/* ───────────── Thư mục Thu / Chi ───────────── */
+/* ═════════ Lớp thiết kế "Endurance & Clarity" ═════════
+   Đặt CUỐI file có chủ đích: ghi đè theo thứ tự cascade, không dùng !important. */
+
+/* Nền aurora tĩnh (slate × đất nung), mờ dần xuống dưới — không chạy animation để kính cache được blur. */
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  --au: repeating-linear-gradient(100deg, #3b4d61 8%, #4f6a86 13%, #6e8095 18%, #93a7c0 23%, #e0a98e 28%, #d97757 33%, #c2694b 38%, #46607a 45%);
+  --stripe: repeating-linear-gradient(100deg, var(--bg) 0%, var(--bg) 7%, transparent 10%, transparent 14%, var(--bg) 17%);
+  -webkit-mask-image: radial-gradient(125% 60% at 60% -6%, #000 25%, transparent 72%);
+  mask-image: radial-gradient(125% 60% at 60% -6%, #000 25%, transparent 72%);
+}
+.aurora span {
+  position: absolute;
+  inset: -55% -32%;
+  background-image: var(--stripe), var(--au);
+  background-size: 170% 150%, 150% 135%;
+  background-position: 50% 50%, 28% 50%;
+  filter: blur(30px) saturate(1.1);
+  opacity: 0.32;
+  transform: translateZ(0);
+}
+@media (prefers-color-scheme: dark) {
+  .aurora span {
+    opacity: 0.3;
+  }
+}
+
+/* Thẻ kính: viền mảnh + bóng mềm + highlight trong */
+.card,
+.hero,
+.summary-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1), var(--hl);
+  backdrop-filter: saturate(140%) blur(9px);
+  -webkit-backdrop-filter: saturate(140%) blur(9px);
+}
+.hero {
+  border-radius: var(--r-lg);
+}
+.sheet .card {
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.group-h {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.tag {
+  border-radius: var(--pill-r);
+  padding: 3px 8px;
+}
+
+/* Nút dạng viên thuốc; hành động chính = đất nung */
+.btn {
+  border-radius: var(--pill-r);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+  min-height: 48px;
+  box-shadow: 0 2px 6px rgba(217, 119, 87, 0.16);
+  transition:
+    background 0.18s var(--ease),
+    transform 0.12s var(--ease),
+    box-shadow 0.18s var(--ease);
+}
+.btn:active {
+  background: var(--accent-press);
+  opacity: 1;
+}
+.btn.gray {
+  background: var(--surface-solid);
+  color: var(--label);
+  border: 1px solid var(--line);
+  box-shadow: var(--hl);
+}
+.btn.danger {
+  background: var(--red-tint);
+  color: var(--red-ink);
+  box-shadow: none;
+}
+.btn.green {
+  background: var(--green-ink);
+  box-shadow: none;
+}
+.field {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--hl);
+}
+.field:focus {
+  border-color: var(--tint);
+}
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring-soft);
+  border-radius: var(--r-sm);
+}
+.seg {
+  border-radius: var(--pill-r);
+  background: var(--fill-2);
+}
+.seg-thumb,
+.seg button {
+  border-radius: var(--pill-r);
+}
+.sheet {
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-2);
+}
+.toast {
+  border-radius: var(--pill-r);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1), var(--hl);
+  bottom: calc(env(safe-area-inset-bottom) + 88px);
+}
+
+/* Thanh tab = dock kính nổi */
+.tabbar {
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: var(--pill-r);
+  background: linear-gradient(177deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.56));
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  box-shadow:
+    0 8px 26px rgba(20, 20, 28, 0.13),
+    0 1px 2px rgba(20, 20, 28, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: linear-gradient(177deg, rgba(74, 96, 124, 0.6), rgba(40, 56, 76, 0.55));
+    box-shadow:
+      0 8px 26px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+}
+.tab {
+  min-height: 50px;
+  border-radius: var(--pill-r);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  transition:
+    background 0.18s var(--ease),
+    color 0.18s var(--ease);
+}
+.tab[aria-current='page'] {
+  color: var(--accent-press);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.75));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 2px 9px rgba(20, 20, 28, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  .tab[aria-current='page'] {
+    color: var(--accent);
+    background: linear-gradient(180deg, rgba(143, 166, 191, 0.3), rgba(143, 166, 191, 0.16));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+}
+
+/* ═════════ Kế hoạch: tóm tắt + thư mục ═════════ */
+.summary {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.summary-card {
+  padding: 14px 16px;
+}
+.summary-card .v {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.summary-card .flow {
+  border-top-color: var(--line);
+}
+
 .section-h {
-  margin: 8px 16px 10px;
+  margin: 18px 16px 12px;
   padding: 0 4px;
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   font-family: var(--font-display);
-  font-size: 1.375rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   color: var(--label);
 }
-.section-h .num {
-  font-size: 1.0625rem;
-  font-weight: 600;
+.section-total {
+  font-size: 0.875rem;
+  font-weight: 650;
+  letter-spacing: 0;
+  padding: 6px 12px;
+  border-radius: var(--pill-r);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--hl);
+  font-variant-numeric: tabular-nums;
 }
-.group.folder {
-  margin-bottom: 16px;
+.section-total.income {
+  color: var(--green-ink);
 }
-.folder-h {
+.section-total.expense {
+  color: var(--gold);
+}
+
+.folder {
+  margin: 0 16px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1), var(--hl);
+  backdrop-filter: saturate(140%) blur(9px);
+  -webkit-backdrop-filter: saturate(140%) blur(9px);
+  overflow: hidden;
+}
+.folder-head {
+  display: flex;
   align-items: center;
-  padding: 0 4px 0 8px;
+  padding-right: 8px;
 }
 .folder-toggle {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 8px 0 0;
-  color: var(--label-2);
-  font-size: 0.8125rem;
+  gap: 14px;
+  padding: 14px 6px 14px 14px;
   text-align: left;
 }
-.folder-toggle .chev {
-  display: inline-flex;
-  transition: transform 0.2s var(--spring);
+.folder-icon {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--grad-soft);
+  border: 1px solid var(--line);
+  color: var(--tint);
 }
-.folder-toggle .chev.open {
+.folder-icon.income {
+  color: var(--green-ink);
+}
+.folder-icon.expense {
+  color: var(--accent-press);
+}
+.folder-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.folder-name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+.folder-meta {
+  font-size: 0.8125rem;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.folder-meta .math {
+  font-weight: 650;
+}
+.folder-chev {
+  display: inline-flex;
+  color: var(--label-3);
+  transition: transform 0.22s var(--ease);
+}
+.folder-chev.open {
   transform: rotate(90deg);
 }
-.folder-toggle .count {
-  min-width: 18px;
-  padding: 0 6px;
-  border-radius: 9px;
+.folder-act {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--label-3);
+  transition:
+    background 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+.folder-act:active {
   background: var(--fill);
-  font-size: 0.6875rem;
-  line-height: 18px;
-  text-align: center;
+  color: var(--label);
 }
-.folder-r {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.folder-list {
+  border-top: 1px solid var(--line);
 }
-.folder-r .text-btn {
-  font-size: 0.8125rem;
-  padding: 4px 8px;
+.folder-list .row {
+  --inset: 16px;
+}
+.folder-list .row .t {
+  font-weight: 550;
 }
 .group-add {
-  min-height: 48px;
+  min-height: 52px;
+  background: var(--fill);
 }
 .group-add .plus {
-  display: inline-flex;
-  color: var(--tint);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-press);
+}
+.group-add .plus svg {
+  width: 15px;
+  height: 15px;
 }
 .inline-field {
   width: 100%;
@@ -1157,8 +1456,11 @@ h1[tabindex='-1']:focus {
   background: transparent;
   color: var(--label);
   font: inherit;
-  font-size: 1.0625rem;
+  font-size: 1rem; /* ≥16px: iOS không tự phóng to khi chạm */
   padding: 0;
+}
+.inline-field:focus-visible {
+  box-shadow: none;
 }
 .inline-field::placeholder {
   color: var(--label-3);
@@ -1166,9 +1468,20 @@ h1[tabindex='-1']:focus {
 .add-folder {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  margin: -4px 20px 24px;
+  margin: 2px 16px 10px;
+  width: calc(100% - 32px);
+  min-height: 48px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed var(--fill-2);
+  color: var(--label-2);
   font-size: 0.9375rem;
+  font-weight: 600;
+}
+.add-folder:active {
+  background: var(--fill);
+  color: var(--label);
 }
 .s.blue {
   color: var(--tint);
@@ -1177,14 +1490,19 @@ h1[tabindex='-1']:focus {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  border-radius: 9px;
-  background: var(--fill);
+  border-radius: var(--pill-r);
+  background: var(--fill-2);
+  padding: 2px;
 }
 .stepper button {
-  width: 36px;
+  width: 34px;
   height: 32px;
+  border-radius: var(--pill-r);
   font-size: 1.25rem;
   color: var(--label);
+}
+.stepper button:active {
+  background: var(--surface-solid);
 }
 .stepper button:disabled {
   color: var(--label-3);
@@ -1194,4 +1512,9 @@ h1[tabindex='-1']:focus {
   text-align: center;
   background: transparent;
   padding: 0;
+  color: var(--label);
+  font-weight: 650;
+}
+.screen {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 110px);
 }

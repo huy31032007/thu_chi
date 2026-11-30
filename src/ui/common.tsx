@@ -74,6 +74,17 @@ export const IconChevron = ({ left, size = 20 }: { left?: boolean; size?: number
     <path d={left ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
   </svg>
 );
+export const IconFolder = () => (
+  <svg {...base(22, 1.8)}>
+    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6a2 2 0 0 1 1.5.7l1.2 1.4a2 2 0 0 0 1.5.7h5.2A2.5 2.5 0 0 1 21 10.3v6.2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" />
+  </svg>
+);
+export const IconPencil = () => (
+  <svg {...base(17, 1.9)}>
+    <path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z" />
+    <path d="m13.5 6.5 4 4" />
+  </svg>
+);
 export const IconPlus = () => (
   <svg {...base(18, 2.6)}>
     <path d="M12 5v14M5 12h14" />

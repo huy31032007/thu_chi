@@ -6,7 +6,7 @@ import { groupIdOf } from '../core/plan';
 import type { PlanGroup, PlanItem } from '../core/types';
 import { summaryOf } from '../app/derive';
 import { addGroup, addLine, copyFromMonth, deleteGroup, monthGroups, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconPlus, NoteNum, Sheet, SheetTop } from './common';
+import { IconChevron, IconFolder, IconPencil, IconPlus, NoteNum, Sheet, SheetTop } from './common';
 
 interface Props {
   s: AppState;
@@ -173,39 +173,38 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
     return (
       <>
         <h2 class="section-h">
-          <span>{section === 'income' ? 'Thu' : 'Chi'}</span>
-          <NoteNum v={section === 'income' ? sum.income : sum.expense} class={'num ' + (section === 'income' ? 'green' : '')} />
+          <span>{section === 'income' ? 'Khoản thu' : 'Khoản chi'}</span>
+          <span class={'section-total ' + section}>
+            <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
+          </span>
         </h2>
         {gs.map((g) => {
           const xs = itemsOf(g);
           const open = !collapsed[g.id];
+          const bodyId = `folder-${g.id}`;
           return (
-            <section class="group folder" key={g.id}>
-              <div class="group-h folder-h">
-                <button
-                  class="folder-toggle"
-                  aria-expanded={open}
-                  onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}
-                >
-                  <span class={'chev' + (open ? ' open' : '')} aria-hidden="true">
-                    <IconChevron size={14} />
+            <section class={'folder' + (open ? ' open' : '')} key={g.id} aria-label={g.name}>
+              <div class="folder-head">
+                <button class="folder-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}>
+                  <span class={'folder-icon ' + section} aria-hidden="true">
+                    <IconFolder />
                   </span>
-                  <span>{g.name}</span>
-                  <span class="count">{xs.length}</span>
+                  <span class="folder-body">
+                    <span class="folder-name">{g.name}</span>
+                    <span class="folder-meta">
+                      {xs.length} khoản · <NoteNum v={total(xs)} class="math" />k
+                    </span>
+                  </span>
+                  <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
+                    <IconChevron size={18} />
+                  </span>
                 </button>
-                <span class="folder-r">
-                  <NoteNum v={total(xs)} class="num" />
-                  <button
-                    class="text-btn"
-                    aria-label={`Sửa thư mục ${g.name}`}
-                    onClick={() => setGroupEdit({ mode: 'edit', group: g, count: xs.length, last: gs.length <= 1 })}
-                  >
-                    Sửa
-                  </button>
-                </span>
+                <button class="folder-act" aria-label={`Sửa thư mục ${g.name}`} onClick={() => setGroupEdit({ mode: 'edit', group: g, count: xs.length, last: gs.length <= 1 })}>
+                  <IconPencil />
+                </button>
               </div>
               {open && (
-                <div class="card">
+                <div class="folder-list" id={bodyId}>
                   {xs.map((it) => line(it, undefined, timesText(it, verb)))}
                   <GroupAdder s={s} month={month} group={g} />
                 </div>
