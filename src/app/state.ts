@@ -1,103 +1,21 @@
 import { useEffect, useState } from 'preact/hooks';
-import {
-  forecast,
-  generateOccurrences,
-  splitInflow,
-  waitingText,
-  type Occurrence,
-  type SplitRow,
-  type StatusMap,
-} from '../core/cashflow';
-import { addMonths, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
-import { computeMonth, DEFAULT_CUT_ORDER, type MonthSummary } from '../core/engine';
-import { DEFAULT_ALIASES, parseLine, type Aliases } from '../core/parser/line';
+import { splitInflow, waitingText, type Occurrence } from '../core/cashflow';
+import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
+import type { DeficitFix } from '../core/deficit';
+import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
+import { parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { copyPlan, makePlanItem, newId, normalizeRemainder } from '../core/plan';
-import type { CutKey, PlanItem, Section } from '../core/types';
+import { closeMonth as computeClose } from '../core/rollover';
+import type { LedgerEntry, PlanItem, Section, WalletTag } from '../core/types';
+import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
+import { emptyState, migrate, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
 
-export const SCHEMA_VERSION = 1;
+export type { AppState, Settings, SplitSnapshot } from './migrate';
+export { migrate } from './migrate';
 
-export interface MonthData {
-  id: MonthId;
-  items: PlanItem[];
-  createdFrom?: MonthId;
-}
-
-export interface SplitSnapshot {
-  inflowOccId: string;
-  monthId: MonthId;
-  label: string;
-  received: number;
-  rows: SplitRow[];
-  done: string[];
-  waiting: string | null;
-  windowEnd?: ISODate;
-  createdAt: ISODate;
-}
-
-export interface Settings {
-  /** Mức giữ lại (đồng). */
-  floor: number;
-  bareUnit: number;
-  aliases: Aliases;
-  cutOrder: CutKey[];
-  bufferPct: number;
-  /** null = tự động bằng tổng chi cố định của tháng. */
-  bufferTarget: number | null;
-  lastBackupAt?: ISODate;
-}
-
-export interface AppState {
-  schemaVersion: number;
-  months: Record<MonthId, MonthData>;
-  status: StatusMap;
-  /** Số dư hiện có ở ví chi tiêu (đồng). */
-  balance: number;
-  balanceSetAt?: ISODate;
-  bufferSaved: number;
-  splits: Record<string, SplitSnapshot>;
-  settings: Settings;
-}
-
-export const DEFAULT_SETTINGS: Settings = {
-  floor: 200_000,
-  bareUnit: 1000,
-  aliases: { ...DEFAULT_ALIASES },
-  cutOrder: [...DEFAULT_CUT_ORDER],
-  bufferPct: 50,
-  bufferTarget: null,
-};
-
-export function emptyState(): AppState {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    months: {},
-    status: {},
-    balance: 0,
-    bufferSaved: 0,
-    splits: {},
-    settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES } },
-  };
-}
-
-/** Kiểm tra & bổ sung trường thiếu cho dữ liệu nạp vào (từ máy hoặc file sao lưu). */
-export function migrate(raw: unknown): AppState {
-  const base = emptyState();
-  if (!raw || typeof raw !== 'object') return base;
-  const r = raw as Partial<AppState>;
-  if (typeof r.schemaVersion !== 'number' || r.schemaVersion > SCHEMA_VERSION) {
-    throw new Error('File sao lưu không đúng định dạng hoặc từ phiên bản mới hơn.');
-  }
-  return {
-    ...base,
-    ...r,
-    schemaVersion: SCHEMA_VERSION,
-    settings: { ...base.settings, ...(r.settings ?? {}) },
-  };
-}
-
-// ───────────── Store ─────────────
+// ───────────── Store bất biến + undo ─────────────
 
 type Listener = () => void;
 let state: AppState = emptyState();
@@ -105,21 +23,67 @@ let loaded = false;
 const listeners = new Set<Listener>();
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
+interface UndoEntry {
+  token: number;
+  label: string;
+  prev: AppState;
+}
+const undoStack: UndoEntry[] = [];
+let tokenSeq = 0;
+
+export interface CommitEvent {
+  token: number;
+  label: string;
+}
+const commitListeners = new Set<(e: CommitEvent) => void>();
+
 export function getState(): AppState {
   return state;
 }
 
-export function setState(fn: (s: AppState) => AppState): void {
-  state = fn(state);
+function emit() {
   listeners.forEach((l) => l());
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => void saveRaw(state), 150);
+  saveTimer = setTimeout(() => void saveRaw(state), 120);
+}
+
+/**
+ * Mọi thay đổi dữ liệu đi qua đây. `label` có giá trị → lưu bước hoàn tác và báo cho UI hiện toast.
+ */
+export function commit(label: string | null, fn: (s: AppState) => AppState): void {
+  const prev = state;
+  const next = fn(prev);
+  if (next === prev) return;
+  state = next;
+  if (label) {
+    const token = ++tokenSeq;
+    undoStack.push({ token, label, prev });
+    if (undoStack.length > 20) undoStack.shift();
+    emit();
+    commitListeners.forEach((l) => l({ token, label }));
+  } else emit();
+}
+
+/** Hoàn tác đúng thao tác `token`, chỉ khi đó là thao tác gần nhất (không làm mất thay đổi sau nó). */
+export function undo(token: number): boolean {
+  const top = undoStack[undoStack.length - 1];
+  if (!top || top.token !== token) return false;
+  undoStack.pop();
+  state = top.prev;
+  emit();
+  return true;
+}
+
+export function onCommit(cb: (e: CommitEvent) => void): () => void {
+  commitListeners.add(cb);
+  return () => void commitListeners.delete(cb);
 }
 
 export async function initStore(): Promise<void> {
   const raw = await loadRaw();
   try {
     state = migrate(raw);
+    if (raw && (raw as { schemaVersion?: number }).schemaVersion !== state.schemaVersion) void saveRaw(state);
   } catch {
     state = emptyState();
   }
@@ -139,82 +103,53 @@ export function useAppState(): AppState {
 
 export const isLoaded = () => loaded;
 
-// ───────────── Ngày hôm nay (có thể ghi đè bằng ?today=YYYY-MM-DD để thử) ─────────────
-
+/** Hôm nay theo giờ VN; ghi đè bằng ?today=YYYY-MM-DD để thử. */
 export function today(): ISODate {
   const q = new URLSearchParams(location.search).get('today');
-  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) return q;
-  return todayVN();
+  return q && isValidISO(q) ? q : todayVN();
 }
 
-// ───────────── Tính toán dẫn xuất ─────────────
+// ───────────── Bút toán ─────────────
 
-export function itemsOf(s: AppState, m: MonthId): PlanItem[] | undefined {
-  return s.months[m]?.items;
-}
-
-/** Kế hoạch dùng cho tháng m: của chính tháng đó, nếu chưa có thì lấy tháng gần nhất trước đó. */
-export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
-  if (s.months[m]?.items.length) return s.months[m].items;
-  const ids = Object.keys(s.months)
-    .filter((k) => k < m && s.months[k].items.length)
-    .sort();
-  return ids.length ? s.months[ids[ids.length - 1]].items : [];
-}
-
-export function summaryOf(s: AppState, m: MonthId): MonthSummary {
-  const items = effectiveItems(s, m);
-  return computeMonth(items, {
-    bufferSaved: s.bufferSaved,
-    bufferTarget: s.settings.bufferTarget ?? undefined,
-    bufferPct: s.settings.bufferPct,
-    cutOrder: s.settings.cutOrder,
-  });
-}
-
-/** Mọi lần phát sinh từ tháng hiện tại tới `monthsAhead` tháng sau. */
-export function horizonOccurrences(s: AppState, t: ISODate, monthsAhead = 2): Occurrence[] {
-  const m0 = monthOf(t);
-  const out: Occurrence[] = [];
-  for (let k = 0; k <= monthsAhead; k++) {
-    const m = addMonths(m0, k);
-    out.push(...generateOccurrences(effectiveItems(s, m), m));
-  }
-  return out;
-}
-
-export function forecastFor(s: AppState, t: ISODate, mode: 'normal' | 'safe', days = 45) {
-  const occ = horizonOccurrences(s, t);
+function addEntry(s: AppState, e: LedgerEntry): AppState {
   return {
-    occ,
-    days: forecast({ balance: s.balance, today: t, occurrences: occ, status: s.status, mode, days, floor: s.settings.floor }),
+    ...s,
+    ledger: [...s.ledger, e],
+    balance: s.balance + balanceEffect(e),
+    bufferSaved: e.kind === 'transfer' && e.target === 'buffer' ? s.bufferSaved + e.amount : s.bufferSaved,
   };
 }
 
-function allocDoneFor(s: AppState, m: MonthId, excludeOcc?: string): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const sp of Object.values(s.splits)) {
-    if (sp.monthId !== m || sp.inflowOccId === excludeOcc) continue;
-    for (const r of sp.rows) {
-      if (r.kind === 'bill' || r.kind === 'keep') continue;
-      out[r.key] = (out[r.key] ?? 0) + r.amount;
-    }
-  }
-  return out;
+function removeEntries(s: AppState, pred: (e: LedgerEntry) => boolean): AppState {
+  let balance = s.balance;
+  let bufferSaved = s.bufferSaved;
+  const ledger = s.ledger.filter((e) => {
+    if (!pred(e)) return true;
+    balance -= balanceEffect(e);
+    if (e.kind === 'transfer' && e.target === 'buffer') bufferSaved -= e.amount;
+    return false;
+  });
+  return ledger.length === s.ledger.length ? s : { ...s, ledger, balance, bufferSaved };
 }
 
-// ───────────── Hành động ─────────────
+// ───────────── Kế hoạch ─────────────
 
 function patchMonth(s: AppState, m: MonthId, fn: (items: PlanItem[]) => PlanItem[]): AppState {
   const cur = s.months[m] ?? { id: m, items: [] };
   return { ...s, months: { ...s.months, [m]: { ...cur, items: normalizeRemainder(fn(cur.items)) } } };
 }
 
-export function addLine(m: MonthId, section: Section, text: string): { ok: true } | { ok: false; message: string } {
-  const s = getState();
-  const p = parseLine(text, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
+const parseOpts = () => ({ bareUnit: state.settings.bareUnit, aliases: state.settings.aliases });
+
+export function addLine(
+  m: MonthId,
+  section: Section,
+  text: string,
+  day?: number,
+): { ok: true } | { ok: false; message: string } {
+  const p = parseLine(text, parseOpts());
   if (!p.ok) return { ok: false, message: p.message };
-  const item = makePlanItem({
+  let item = makePlanItem({
     section,
     sourceText: text.replace(/\s*=.*$/, '').trim(),
     label: p.label,
@@ -222,29 +157,27 @@ export function addLine(m: MonthId, section: Section, text: string): { ok: true 
     quantity: p.quantity,
     amount: p.amount,
   });
-  const hasRem = (s.months[m]?.items ?? []).some((i) => i.isRemainder);
-  if (hasRem) item.isRemainder = false;
-  setState((st) => patchMonth(st, m, (items) => [...items, item]));
+  if ((state.months[m]?.items ?? []).some((i) => i.isRemainder)) item = { ...item, isRemainder: false };
+  if (day && section !== 'allocation') item = { ...item, dateRule: { kind: 'day', day }, dateIsGuess: false };
+  commit(`Đã thêm "${item.sourceText}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
   return { ok: true };
 }
 
 export function importNote(m: MonthId, text: string) {
-  const s = getState();
-  const r = parseNote(text, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
+  const r = parseNote(text, parseOpts());
   const items = r.items.map((n) => makePlanItem(n));
-  setState((st) => patchMonth(st, m, (old) => [...old, ...items]));
+  commit(`Đã thêm ${items.length} dòng vào kế hoạch.`, (st) => patchMonth(st, m, (old) => [...old, ...items]));
   return r;
 }
 
 export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>): string | null {
-  const s = getState();
-  let p2 = { ...patch };
+  let p2: Partial<PlanItem> = { ...patch };
   if (patch.sourceText !== undefined) {
-    const p = parseLine(patch.sourceText, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
+    const p = parseLine(patch.sourceText, parseOpts());
     if (!p.ok) return p.message;
     p2 = { ...p2, label: p.label, unitAmount: p.unitAmount, quantity: p.quantity, amount: p.amount };
   }
-  setState((st) =>
+  commit('Đã lưu thay đổi.', (st) =>
     patchMonth(st, m, (items) =>
       items.map((i) => {
         if (p2.isRemainder && i.id !== id) return { ...i, isRemainder: false };
@@ -255,65 +188,21 @@ export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>): st
   return null;
 }
 
-export function deleteItem(m: MonthId, id: string) {
-  setState((st) => patchMonth(st, m, (items) => items.filter((i) => i.id !== id)));
-}
-
-export function restoreItems(m: MonthId, items: PlanItem[]) {
-  setState((st) => patchMonth(st, m, () => items));
+export function deleteItem(m: MonthId, it: PlanItem) {
+  commit(`Đã xoá dòng "${it.sourceText}".`, (st) => patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)));
 }
 
 export function copyFromMonth(from: MonthId, to: MonthId) {
-  const src = getState().months[from]?.items ?? [];
-  setState((st) => ({
+  const src = state.months[from]?.items ?? [];
+  commit(`Đã chép kế hoạch tháng ${Number(from.slice(5))}.`, (st) => ({
     ...st,
     months: { ...st.months, [to]: { id: to, items: copyPlan(src), createdFrom: from } },
   }));
 }
 
-/** Đánh dấu đã trả / đã nhận (hoặc bỏ đánh dấu). Trả về true nếu là khoản thu vừa nhận. */
-export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
-  const s = getState();
-  const cur = s.status[occ.id];
-  const sign = occ.section === 'income' ? 1 : -1;
-  if (cur) {
-    const amt = cur.amount ?? occ.amount;
-    const split = s.splits[occ.id];
-    // Hoàn lại tiền đã chuyển sang quỹ/chứng khoán trong bảng chia.
-    let refund = 0;
-    let bufferBack = 0;
-    if (split) {
-      for (const r of split.rows) {
-        if (!split.done.includes(r.key)) continue;
-        if (r.kind === 'buffer' || r.kind === 'stocks') refund += r.amount;
-        if (r.kind === 'buffer') bufferBack += r.amount;
-      }
-    }
-    setState((st) => {
-      const status = { ...st.status };
-      delete status[occ.id];
-      const splits = { ...st.splits };
-      delete splits[occ.id];
-      return { ...st, status, splits, balance: st.balance - sign * amt + refund, bufferSaved: st.bufferSaved - bufferBack };
-    });
-    return false;
-  }
-  const balanceBefore = s.balance;
-  setState((st) => ({
-    ...st,
-    status: { ...st.status, [occ.id]: { state: 'done', amount: occ.amount, at: t } },
-    balance: st.balance + sign * occ.amount,
-  }));
-  if (occ.section === 'income') {
-    buildSplit(occ, occ.amount, balanceBefore, t);
-    return true;
-  }
-  return false;
-}
+// ───────────── Đánh dấu đã trả / đã nhận + chia tiền ─────────────
 
-function buildSplit(occ: Occurrence, received: number, balanceBefore: number, t: ISODate) {
-  const s = getState();
-  const items = effectiveItems(s, occ.monthId);
+function buildSplit(s: AppState, occ: Occurrence, received: number, balanceBefore: number, t: ISODate, extraEntryId?: string): AppState {
   const r = splitInflow({
     inflow: occ,
     received,
@@ -322,7 +211,7 @@ function buildSplit(occ: Occurrence, received: number, balanceBefore: number, t:
     today: t,
     occurrences: horizonOccurrences(s, t),
     status: s.status,
-    items,
+    items: effectiveItems(s, occ.monthId),
     summary: summaryOf(s, occ.monthId),
     allocDone: allocDoneFor(s, occ.monthId, occ.id),
   });
@@ -336,57 +225,202 @@ function buildSplit(occ: Occurrence, received: number, balanceBefore: number, t:
     waiting: waitingText(r),
     windowEnd: r.windowEnd,
     createdAt: t,
+    extraEntryId,
   };
-  setState((st) => ({ ...st, splits: { ...st.splits, [occ.id]: snap } }));
+  return { ...s, splits: { ...s.splits, [occ.id]: snap } };
 }
 
-/** Sửa số tiền thật đã nhận (vd dạy ít buổi hơn) → tính lại bảng chia. */
+function dropSplit(s: AppState, occId: string): AppState {
+  if (!s.splits[occId]) return s;
+  const splits = { ...s.splits };
+  const extra = splits[occId].extraEntryId;
+  delete splits[occId];
+  const prefix = `split:${occId}:`;
+  return removeEntries({ ...s, splits }, (e) => e.id.startsWith(prefix) || e.id === extra);
+}
+
+/** Đánh dấu / bỏ đánh dấu. Trả về true nếu vừa nhận một khoản thu (UI mở bảng chia). */
+export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
+  const cur = state.status[occ.id];
+  const sign = occ.section === 'income' ? 1 : -1;
+  if (cur) {
+    const amt = cur.amount ?? occ.amount;
+    commit(`Đã bỏ đánh dấu ${occ.label}.`, (st) => {
+      const status = { ...st.status };
+      delete status[occ.id];
+      return dropSplit({ ...st, status, balance: st.balance - sign * amt }, occ.id);
+    });
+    return false;
+  }
+  const verb = occ.section === 'income' ? 'đã nhận' : 'đã trả';
+  commit(`Đã đánh dấu ${occ.label} ${verb}.`, (st) => {
+    const next: AppState = {
+      ...st,
+      status: { ...st.status, [occ.id]: { state: 'done', amount: occ.amount, at: t } },
+      balance: st.balance + sign * occ.amount,
+    };
+    return occ.section === 'income' ? buildSplit(next, occ, occ.amount, st.balance, t) : next;
+  });
+  return occ.section === 'income';
+}
+
+/** Tiền về ngoài kế hoạch: ghi bút toán và tạo bảng chia. Trả về id bảng chia. */
+export function receiveExtra(label: string, amount: number, t: ISODate): string {
+  const e = { kind: 'income' as const, id: newId(), date: t, monthId: monthOf(t), amount, label };
+  const occ: Occurrence = {
+    id: `extra:${e.id}`,
+    itemId: '',
+    monthId: e.monthId,
+    label,
+    section: 'income',
+    expected: t,
+    latest: t,
+    amount,
+    amountMax: amount,
+    priority: 0,
+    autopay: false,
+    currency: 'VND',
+    index: 0,
+    count: 1,
+  };
+  commit(`Đã ghi tiền về: ${label}.`, (st) => buildSplit(addEntry(st, e), occ, amount, st.balance, t, e.id));
+  return occ.id;
+}
+
+/** Bỏ khoản tiền về ngoài kế hoạch (xoá bút toán, bảng chia và các lần chuyển của nó). */
+export function unreceiveExtra(occId: string) {
+  const sp = state.splits[occId];
+  if (!sp?.extraEntryId) return;
+  commit(`Đã bỏ ${sp.label}.`, (st) => dropSplit(st, occId));
+}
+
+/** Sửa số tiền thật đã nhận (vd dạy ít buổi) → tính lại bảng chia. */
 export function setReceivedAmount(occ: Occurrence, amount: number, t: ISODate) {
-  const s = getState();
-  const cur = s.status[occ.id];
-  if (!cur || occ.section !== 'income') return;
+  const cur = state.status[occ.id];
+  if (!cur || occ.section !== 'income' || state.splits[occ.id]?.done.length) return;
   const old = cur.amount ?? occ.amount;
-  const split = s.splits[occ.id];
-  if (split?.done.length) return; // đã chuyển tiền theo bảng cũ: không tính lại
-  const balanceBefore = s.balance - old;
-  setState((st) => ({
-    ...st,
-    status: { ...st.status, [occ.id]: { ...cur, amount } },
-    balance: st.balance - old + amount,
-  }));
-  buildSplit(occ, amount, balanceBefore, t);
+  commit('Đã sửa số tiền nhận.', (st) => {
+    const balanceBefore = st.balance - old;
+    const next = { ...st, status: { ...st.status, [occ.id]: { ...cur, amount } }, balance: balanceBefore + amount };
+    return buildSplit(next, occ, amount, balanceBefore, t);
+  });
 }
 
-export function toggleSplitRow(occId: string, key: string) {
-  const s = getState();
-  const sp = s.splits[occId];
-  if (!sp) return;
-  const row = sp.rows.find((r) => r.key === key);
-  if (!row || row.kind === 'keep') return;
+/** Đánh dấu đã chuyển một dòng trong bảng chia. Quỹ dự phòng / chứng khoán = chuyển ra khỏi ví chi tiêu. */
+export function toggleSplitRow(occId: string, key: string, t: ISODate) {
+  const sp = state.splits[occId];
+  const row = sp?.rows.find((r) => r.key === key);
+  if (!sp || !row || row.kind === 'keep') return;
   const on = !sp.done.includes(key);
-  const moves = row.kind === 'buffer' || row.kind === 'stocks';
-  setState((st) => ({
-    ...st,
-    splits: { ...st.splits, [occId]: { ...sp, done: on ? [...sp.done, key] : sp.done.filter((k) => k !== key) } },
-    balance: moves ? st.balance + (on ? -row.amount : row.amount) : st.balance,
-    bufferSaved: row.kind === 'buffer' ? st.bufferSaved + (on ? row.amount : -row.amount) : st.bufferSaved,
-  }));
+  const entryId = `split:${occId}:${key}`;
+  commit(on ? `Đã chuyển ${row.label}.` : null, (st) => {
+    const done = on ? [...sp.done, key] : sp.done.filter((k) => k !== key);
+    let next: AppState = { ...st, splits: { ...st.splits, [occId]: { ...sp, done } } };
+    if (row.kind === 'buffer' || row.kind === 'stocks') {
+      next = on
+        ? addEntry(next, { kind: 'transfer', id: entryId, date: t, monthId: sp.monthId, target: row.kind, amount: row.amount })
+        : removeEntries(next, (e) => e.id === entryId);
+    }
+    return next;
+  });
 }
 
-export function setBalance(amount: number, t: ISODate) {
-  setState((st) => ({ ...st, balance: amount, balanceSetAt: t }));
+// ───────────── Chi nhanh, đối soát, gỡ hụt, chốt tháng ─────────────
+
+export function addQuickExpense(
+  text: string,
+  t: ISODate,
+  budgetItemId?: string,
+  wallet?: WalletTag,
+): { ok: true } | { ok: false; message: string } {
+  const p = parseLine(text, parseOpts());
+  if (!p.ok) return { ok: false, message: p.message };
+  if (p.amount <= 0) return { ok: false, message: 'Số tiền chi phải lớn hơn 0' };
+  const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: text.trim(), budgetItemId, wallet });
+  commit(`Đã ghi chi ${p.label}.`, (st) => addEntry(st, e));
+  return { ok: true };
+}
+
+export function deleteEntry(id: string) {
+  const e = state.ledger.find((x) => x.id === id);
+  if (!e) return;
+  commit('Đã xoá khoản chi.', (st) => removeEntries(st, (x) => x.id === id));
+}
+
+/** Đặt số dư thật. Lần đầu = số dư mở đầu; sau đó tạo bút toán điều chỉnh minh bạch. */
+export function reconcile(actual: number, t: ISODate) {
+  if (!state.balanceSetAt) {
+    commit('Đã lưu số dư.', (st) => ({ ...st, balance: actual, balanceSetAt: t }));
+    return;
+  }
+  const adj = reconcileBalance(actual, state.balance, t, newId());
+  if (!adj) return;
+  commit('Đã đối soát số dư.', (st) => ({ ...addEntry(st, adj), balanceSetAt: t }));
+}
+
+export function applyDeficitFix(fix: DeficitFix, t: ISODate) {
+  if (fix.kind === 'cut') {
+    commit(`Đã bớt ${fix.label}.`, (st) =>
+      addEntry(st, { kind: 'release', id: newId(), date: t, monthId: monthOf(t), budgetItemId: fix.itemId, amount: fix.amount }),
+    );
+  } else {
+    commit(`Đã dời ${fix.label}.`, (st) => ({ ...st, overrides: { ...st.overrides, [fix.occId]: fix.to } }));
+  }
+}
+
+export function clearOverride(occId: string) {
+  commit('Đã trả lại ngày cũ.', (st) => {
+    const overrides = { ...st.overrides };
+    delete overrides[occId];
+    return { ...st, overrides };
+  });
+}
+
+export function monthClose(m: MonthId, t: ISODate) {
+  const s = state;
+  const v = todayView(s, t);
+  return computeClose({
+    monthId: m,
+    occurrences: monthOccurrences(s, m),
+    status: s.status,
+    ledger: s.ledger,
+    summary: summaryOf(s, m),
+    bufferSaved: s.bufferSaved,
+    bufferPct: s.settings.bufferPct,
+    maxTransferable: Math.max(0, v.sts.safe),
+  });
+}
+
+export function applyMonthClose(m: MonthId, t: ISODate, choice: 'split' | 'carry') {
+  const c = monthClose(m, t);
+  commit(choice === 'split' ? 'Đã chốt tháng và chia phần dư.' : 'Đã chốt tháng, giữ phần dư.', (st) => {
+    let next = st;
+    if (choice === 'split') {
+      if (c.suggestion.buffer > 0)
+        next = addEntry(next, { kind: 'transfer', id: `close:${m}:buffer`, date: t, monthId: m, target: 'buffer', amount: c.suggestion.buffer, note: 'chốt tháng' });
+      if (c.suggestion.stocks > 0)
+        next = addEntry(next, { kind: 'transfer', id: `close:${m}:stocks`, date: t, monthId: m, target: 'stocks', amount: c.suggestion.stocks, note: 'chốt tháng' });
+    }
+    return {
+      ...next,
+      closedMonths: {
+        ...next.closedMonths,
+        [m]: { at: t, choice, leftover: c.leftover, buffer: choice === 'split' ? c.suggestion.buffer : 0, stocks: choice === 'split' ? c.suggestion.stocks : 0 },
+      },
+    };
+  });
 }
 
 export function setBufferSaved(amount: number) {
-  setState((st) => ({ ...st, bufferSaved: amount }));
+  commit(null, (st) => ({ ...st, bufferSaved: amount }));
 }
 
 export function updateSettings(patch: Partial<Settings>) {
-  setState((st) => ({ ...st, settings: { ...st.settings, ...patch } }));
+  commit(null, (st) => ({ ...st, settings: { ...st.settings, ...patch } }));
 }
 
 export function replaceState(next: AppState) {
-  setState(() => next);
+  commit('Đã khôi phục dữ liệu.', () => next);
 }
 
 export { newId };

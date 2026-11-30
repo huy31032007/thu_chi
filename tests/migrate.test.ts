@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { emptyState, guessWallet, migrate, SCHEMA_VERSION } from '../src/app/migrate';
+
+const V1 = {
+  schemaVersion: 1,
+  months: {
+    '2026-12': {
+      id: '2026-12',
+      items: [
+        { id: 'a', section: 'expense', sourceText: 'claude 600', label: 'claude', unitAmount: 600000, quantity: 1, amount: 600000, priority: 0, isRemainder: false, dateRule: { kind: 'day', day: 2 }, graceDays: 0, autopay: true, account: 'Thẻ Visa', fxBufferPct: 3, dateIsGuess: false },
+        { id: 'b', section: 'income', sourceText: 'bố cho 1600', label: 'bố cho', unitAmount: 1600000, quantity: 1, amount: 1600000, priority: 0, isRemainder: false, dateRule: { kind: 'day', day: 5 }, graceDays: 3, autopay: false, fxBufferPct: 0, dateIsGuess: true },
+      ],
+    },
+  },
+  status: { '2026-12:b:0': { state: 'done', amount: 1600000, at: '2026-12-05' } },
+  balance: 1590000,
+  bufferSaved: 310000,
+  splits: {
+    '2026-12:b:0': {
+      inflowOccId: '2026-12:b:0', monthId: '2026-12', label: 'bố cho', received: 1600000, createdAt: '2026-12-05', waiting: null,
+      rows: [
+        { key: 'buffer', kind: 'buffer', label: 'Quỹ dự phòng', sub: '', amount: 310000 },
+        { key: 'stocks', kind: 'stocks', label: 'Chứng khoán', sub: '', amount: 200000 },
+      ],
+      done: ['buffer'],
+    },
+  },
+  settings: { floor: 300000, bareUnit: 1000, aliases: { ngy: 'Người yêu' }, cutOrder: ['stocks', 'partner', 'fun'], bufferPct: 50, bufferTarget: null, lastBackupAt: '2026-12-01' },
+};
+
+describe('migrate', () => {
+  it('rỗng → trạng thái mặc định', () => {
+    expect(migrate(null)).toEqual(emptyState());
+  });
+
+  it('v1 → v2 không mất dữ liệu', () => {
+    const s = migrate(structuredClone(V1));
+    expect(s.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(s.balance).toBe(1590000);
+    expect(s.bufferSaved).toBe(310000);
+    expect(s.status).toEqual(V1.status);
+    expect(s.settings.floor).toBe(300000);
+    expect(s.settings.lastBackupAt).toBe('2026-12-01');
+    const [claude, bo] = s.months['2026-12'].items;
+    expect([claude.currency, claude.wallet, claude.fxBufferPct]).toEqual(['USD', 'card', 3]);
+    expect([bo.currency, bo.wallet, bo.graceDays, bo.dateIsGuess]).toEqual(['VND', undefined, 3, true]);
+    expect(s.overrides).toEqual({});
+    expect(s.closedMonths).toEqual({});
+  });
+
+  it('dòng chia đã chuyển (quỹ) thành bút toán, số dư không bị trừ lần nữa', () => {
+    const s = migrate(structuredClone(V1));
+    expect(s.ledger).toEqual([
+      { kind: 'transfer', id: 'split:2026-12:b:0:buffer', date: '2026-12-05', monthId: '2026-12', target: 'buffer', amount: 310000 },
+    ]);
+    expect(s.balance).toBe(1590000);
+  });
+
+  it('chạy lại migrate trên v2 là không đổi (idempotent)', () => {
+    const once = migrate(structuredClone(V1));
+    expect(migrate(structuredClone(once))).toEqual(once);
+  });
+
+  it('từ chối dữ liệu lạ hoặc phiên bản mới hơn', () => {
+    expect(() => migrate({ foo: 1 })).toThrow();
+    expect(() => migrate([1, 2])).toThrow();
+    expect(() => migrate({ schemaVersion: 99 })).toThrow(/mới hơn/);
+  });
+
+  it('đoán ví từ tên cũ', () => {
+    expect(guessWallet('Thẻ Visa', false)).toBe('card');
+    expect(guessWallet('Tiền mặt', false)).toBe('cash');
+    expect(guessWallet('Vietcombank', false)).toBe('bank');
+    expect(guessWallet(undefined, true)).toBe('card');
+    expect(guessWallet(undefined, false)).toBeUndefined();
+  });
+});

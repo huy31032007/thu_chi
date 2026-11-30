@@ -1,39 +1,44 @@
 import { useState } from 'preact/hooks';
 import type { Occurrence } from '../core/cashflow';
-import { dayNum, type ISODate } from '../core/dates';
-import { fmtK, toK } from '../core/money';
+import { dayNum, ddmm, type ISODate } from '../core/dates';
+import { fmtK } from '../core/money';
 import { setReceivedAmount, toggleSplitRow, type AppState } from '../app/state';
-import { CloseButton, haptic, IconClock, Money, parseMoneyInput, Sheet } from './common';
+import { Check, CloseButton, haptic, IconClock, Money, parseMoneyInput, Sheet, toInput } from './common';
 
 interface Props {
   s: AppState;
-  occ: Occurrence;
+  occId: string;
+  /** Lần phát sinh gốc (không có với tiền về ngoài kế hoạch). */
+  occ?: Occurrence;
   t: ISODate;
   onClose: () => void;
   onUnreceive: () => void;
 }
 
-export function SplitSheet({ s, occ, t, onClose, onUnreceive }: Props) {
-  const sp = s.splits[occ.id];
+const KIND_SUB: Record<string, string> = { buffer: 'Chuyển sang quỹ', stocks: 'Chuyển sang tài khoản chứng khoán' };
+
+export function SplitSheet({ s, occId, occ, t, onClose, onUnreceive }: Props) {
+  const sp = s.splits[occId];
   const [edit, setEdit] = useState(false);
-  const [val, setVal] = useState(sp ? toK(sp.received).replace(/\./g, '') : '');
+  const [val, setVal] = useState(sp ? toInput(sp.received) : '');
   if (!sp) return null;
   const actionable = sp.rows.filter((r) => r.kind !== 'keep');
   const doneCount = actionable.filter((r) => sp.done.includes(r.key)).length;
+  const assigned = sp.rows.reduce((a, r) => a + r.amount, 0);
 
   return (
     <Sheet onClose={onClose} labelledBy="split-h">
-      <div class="sheet-top">
+      <div class="sheet-top" style={{ alignItems: 'flex-start' }}>
         <div>
-          <p class="muted">Vừa nhận: {sp.label}</p>
-          <h1 id="split-h" class="big" style={{ color: 'var(--in)', margin: '2px 0 0' }}>
+          <p>Vừa nhận · {sp.label}</p>
+          <h1 id="split-h" tabIndex={-1} class="big-amt green" style={{ margin: '2px 0 0' }}>
             <Money v={sp.received} sign />
           </h1>
         </div>
         <CloseButton onClick={onClose} />
       </div>
 
-      {sp.done.length === 0 &&
+      {occ && sp.done.length === 0 &&
         (edit ? (
           <form
             style={{ display: 'flex', gap: '8px' }}
@@ -48,15 +53,15 @@ export function SplitSheet({ s, occ, t, onClose, onUnreceive }: Props) {
             <label class="sr-only" for="recv">
               Số tiền nhận thật
             </label>
-            <input id="recv" class="field" inputMode="decimal" value={val} onInput={(e) => setVal(e.currentTarget.value)} />
-            <button class="btn" style={{ width: 'auto', minHeight: '48px' }}>
+            <input id="recv" class="field num" inputMode="decimal" value={val} data-autofocus onInput={(e) => setVal(e.currentTarget.value)} />
+            <button class="btn" style={{ width: 'auto' }}>
               Tính lại
             </button>
           </form>
         ) : (
           <p>
             Nhận khác kế hoạch?{' '}
-            <button class="link-btn" style={{ minHeight: 0, padding: 0, fontSize: 'inherit' }} onClick={() => setEdit(true)}>
+            <button class="text-btn" style={{ minHeight: 0, fontSize: 'inherit' }} onClick={() => setEdit(true)}>
               Sửa số tiền
             </button>
           </p>
@@ -64,40 +69,36 @@ export function SplitSheet({ s, occ, t, onClose, onUnreceive }: Props) {
 
       <p>
         {sp.windowEnd
-          ? `Khoản thu tiếp theo dự kiến ngày ${dayNum(sp.windowEnd)}. Giữ tiền cho các khoản đến hạn trước ngày đó theo thứ tự dưới đây.`
-          : 'Giữ tiền cho các khoản sắp đến hạn theo thứ tự dưới đây.'}
+          ? `Khoản thu tiếp theo dự kiến muộn nhất ngày ${dayNum(sp.windowEnd)}. Chia theo thứ tự: khoản bắt buộc đến hạn trước, thiết yếu, quỹ dự phòng, rồi ngân sách linh hoạt.`
+          : 'Chia theo thứ tự: khoản bắt buộc, thiết yếu, quỹ dự phòng, rồi ngân sách linh hoạt.'}
       </p>
 
-      <div class="card">
-        {sp.rows.length === 0 && <div class="row muted">Không có khoản nào cần giữ.</div>}
-        {sp.rows.map((r, i) => {
+      <div class="card" style={{ ['--inset' as string]: '54px' }}>
+        {sp.rows.length === 0 && <div class="row l2">Không có khoản nào cần giữ.</div>}
+        {sp.rows.map((r) => {
           const done = sp.done.includes(r.key);
           const inner = (
             <>
-              <span class={'tick' + (done ? ' on' : '')} aria-hidden="true" style={r.kind === 'keep' ? { visibility: 'hidden' } : undefined}>
-                {done ? '✓' : ''}
-              </span>
+              {r.kind === 'keep' ? <span style={{ width: '26px', flex: 'none' }} /> : <Check on={done} />}
               <span class="grow">
                 <span class="t">{r.label}</span>
-                <span class="s">{done ? 'Đã chuyển' : r.sub}</span>
+                <span class="s">{done ? 'Đã chuyển' : (KIND_SUB[r.kind] ?? r.sub)}</span>
               </span>
               <Money v={r.amount} class="amt gold" />
             </>
           );
-          const style = i === 0 ? { borderTop: 0 } : undefined;
           return r.kind === 'keep' ? (
-            <div class="row" key={r.key} style={style}>
+            <div class="row" key={r.key}>
               {inner}
             </div>
           ) : (
             <button
-              class="row"
+              class={'row' + (done ? ' done' : '')}
               key={r.key}
-              style={style}
               aria-pressed={done}
               onClick={() => {
                 haptic();
-                toggleSplitRow(occ.id, r.key);
+                toggleSplitRow(occId, r.key, t);
               }}
             >
               {inner}
@@ -107,22 +108,23 @@ export function SplitSheet({ s, occ, t, onClose, onUnreceive }: Props) {
       </div>
 
       {sp.waiting && (
-        <div class="card card-pad" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-          <span class="muted" style={{ flex: 'none', marginTop: '1px' }}>
+        <div class="strip" style={{ margin: 0, background: 'var(--sheet-surface)' }}>
+          <span class="ic l2">
             <IconClock />
           </span>
-          <p style={{ fontSize: '0.875rem' }}>{sp.waiting}</p>
+          <div class="body" style={{ color: 'var(--label-2)' }}>
+            {sp.waiting}
+          </div>
         </div>
       )}
 
-      <p class="muted" style={{ textAlign: 'center', fontSize: '0.875rem' }}>
-        Đã chuyển {doneCount} trên {actionable.length} khoản
-        {s.bufferSaved > 0 ? ` · Quỹ dự phòng ${fmtK(s.bufferSaved)}` : ''}
+      <p style={{ textAlign: 'center', fontSize: '0.8125rem' }} class="num">
+        Đã chuyển {doneCount}/{actionable.length} · đã chia {fmtK(assigned)} · tạo {ddmm(sp.createdAt)}
       </p>
       <button class="btn" onClick={onClose}>
         Xong
       </button>
-      <button class="link-btn" style={{ alignSelf: 'center' }} onClick={onUnreceive}>
+      <button class="btn danger" onClick={onUnreceive}>
         Bỏ đánh dấu đã nhận
       </button>
     </Sheet>

@@ -1,16 +1,16 @@
 import { useRef, useState } from 'preact/hooks';
 import { diffDays, type ISODate } from '../core/dates';
-import { monthsToBufferTarget } from '../core/engine';
 import { fold, fmtK, toK } from '../core/money';
 import type { CutKey } from '../core/types';
 import { exportBackup, exportIcs, importBackup } from '../app/backup';
-import { setBalance, setBufferSaved, summaryOf, updateSettings, type AppState } from '../app/state';
-import { CloseButton, parseMoneyInput, Sheet } from './common';
+import { todayView } from '../app/derive';
+import { setBufferSaved, updateSettings, type AppState } from '../app/state';
+import { IconChevron, parseMoneyInput, Sheet, SheetTop, toInput } from './common';
 
 const CUT_NAME: Record<CutKey, string> = { stocks: 'Chứng khoán', partner: 'Người yêu', fun: 'Đi chơi' };
 
 function MoneyField({ id, label, value, onSave, placeholder }: { id: string; label: string; value: number | null; onSave: (n: number | null) => void; placeholder?: string }) {
-  const [v, setV] = useState(value === null ? '' : toK(value).replace(/\./g, '').replace(',', '.'));
+  const [v, setV] = useState(value === null ? '' : toInput(value));
   const [bad, setBad] = useState(false);
   return (
     <label class="form-row" for={id}>
@@ -21,7 +21,7 @@ function MoneyField({ id, label, value, onSave, placeholder }: { id: string; lab
         value={v}
         placeholder={placeholder}
         aria-invalid={bad}
-        style={bad ? { borderColor: 'var(--warn-line)' } : undefined}
+        style={bad ? { color: 'var(--red-ink)' } : undefined}
         onInput={(e) => {
           setV(e.currentTarget.value);
           setBad(false);
@@ -37,18 +37,16 @@ function MoneyField({ id, label, value, onSave, placeholder }: { id: string; lab
   );
 }
 
-export function SettingsSheet({ s, t, onClose, onToast }: { s: AppState; t: ISODate; onClose: () => void; onToast: (m: string) => void }) {
+export function SettingsSheet({ s, t, onClose, onToast, onReconcile }: { s: AppState; t: ISODate; onClose: () => void; onToast: (m: string) => void; onReconcile: () => void }) {
   const st = s.settings;
-  const sum = summaryOf(s, t.slice(0, 7));
+  const v = todayView(s, t);
   const fileRef = useRef<HTMLInputElement>(null);
   const [aliasText, setAliasText] = useState(
     Object.entries(st.aliases)
-      .map(([k, v]) => `${k} = ${v}`)
+      .map(([k, val]) => `${k} = ${val}`)
       .join('\n'),
   );
-  const target = st.bufferTarget ?? sum.bufferTarget;
-  const months = monthsToBufferTarget(s.bufferSaved, target, sum.split.buffer);
-  const backupAge = st.lastBackupAt ? diffDays(t, st.lastBackupAt) : null;
+  const backupAge = st.lastBackupAt ? diffDays(t, st.lastBackupAt.slice(0, 10)) : null;
 
   const moveCut = (i: number, d: -1 | 1) => {
     const arr = [...st.cutOrder];
@@ -64,109 +62,130 @@ export function SettingsSheet({ s, t, onClose, onToast }: { s: AppState; t: ISOD
       const m = line.split('=');
       if (m.length < 2) continue;
       const k = fold(m[0]);
-      const v = m.slice(1).join('=').trim();
-      if (k && v) out[k] = v;
+      const val = m.slice(1).join('=').trim();
+      if (k && val) out[k] = val;
     }
     updateSettings({ aliases: out });
   };
 
   return (
     <Sheet onClose={onClose} labelledBy="set-h">
-      <div class="sheet-top">
-        <h1 id="set-h">Cài đặt</h1>
-        <CloseButton onClick={onClose} />
-      </div>
+      <SheetTop id="set-h" title="Cài đặt" onClose={onClose} />
 
-      <p class="section-label">Tiền</p>
-      <div class="card">
-        <MoneyField id="s-bal" label="Số dư hiện có" value={s.balance} onSave={(n) => n !== null && setBalance(n, t)} />
-        <p class="hint">Nhập số dư thật để đối chiếu. Số trần tính bằng nghìn đồng, vd 2900 hoặc 2tr9.</p>
-        <MoneyField id="s-floor" label="Mức giữ lại" value={st.floor} onSave={(n) => updateSettings({ floor: n ?? 0 })} />
-        <p class="hint">Số tiền luôn để trong ví, không tính vào tiền tiêu được.</p>
-      </div>
+      <section class="group">
+        <h2 class="group-h">Tiền</h2>
+        <div class="card">
+          <button class="form-row" style={{ width: '100%' }} onClick={onReconcile}>
+            <span>Số dư hiện có</span>
+            <span class="l2 num" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              {fmtK(s.balance)}
+              <IconChevron size={16} />
+            </span>
+          </button>
+          <MoneyField id="s-floor" label="Mức giữ lại" value={st.floor} onSave={(n) => updateSettings({ floor: n ?? 0 })} />
+        </div>
+        <p class="group-f">Mức giữ lại là số tiền luôn để trong ví, không tính vào tiền tiêu được. Số trần tính bằng nghìn đồng.</p>
+      </section>
 
-      <p class="section-label">Quỹ dự phòng</p>
-      <div class="card">
-        <MoneyField id="s-buf" label="Đã có" value={s.bufferSaved} onSave={(n) => setBufferSaved(n ?? 0)} />
-        <MoneyField
-          id="s-target"
-          label="Mục tiêu"
-          value={st.bufferTarget}
-          placeholder={toK(sum.bufferTarget)}
-          onSave={(n) => updateSettings({ bufferTarget: n })}
-        />
-        <p class="hint">
-          Để trống = 1 tháng chi cố định ({fmtK(sum.expense)}). Mỗi tháng góp {fmtK(sum.split.buffer)}
-          {months === 0 ? ', quỹ đã đủ: phần còn lại về hết chứng khoán.' : months ? `, đủ sau khoảng ${months} tháng.` : '.'}
+      <section class="group">
+        <h2 class="group-h">Quỹ dự phòng</h2>
+        <div class="card">
+          <MoneyField id="s-buf" label="Đã có" value={s.bufferSaved} onSave={(n) => setBufferSaved(n ?? 0)} />
+          <MoneyField id="s-target" label="Mục tiêu" value={st.bufferTarget} placeholder={toK(v.summary.bufferTarget)} onSave={(n) => updateSettings({ bufferTarget: n })} />
+          <label class="form-row">
+            <span>Phần dư vào quỹ</span>
+            <select value={st.bufferPct} onChange={(e) => updateSettings({ bufferPct: Number(e.currentTarget.value) })}>
+              {[25, 50, 75, 100].map((x) => (
+                <option key={x} value={x}>
+                  {x}%
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p class="group-f">
+          Để trống mục tiêu = 1 tháng chi cố định ({fmtK(v.summary.expense)}). Đang đạt {v.fund.pct}%.
         </p>
-      </div>
+      </section>
 
-      <p class="section-label">Thứ tự cắt khi hụt tiền</p>
-      <div class="card">
-        {st.cutOrder.map((k, i) => (
-          <div class="form-row" key={k}>
-            <span>
-              {i + 1}. {CUT_NAME[k]}
-            </span>
-            <span style={{ display: 'flex' }}>
-              <button class="icon-btn" aria-label={`Đưa ${CUT_NAME[k]} lên`} disabled={i === 0} onClick={() => moveCut(i, -1)}>
-                ↑
-              </button>
-              <button class="icon-btn" aria-label={`Đưa ${CUT_NAME[k]} xuống`} disabled={i === st.cutOrder.length - 1} onClick={() => moveCut(i, 1)}>
-                ↓
-              </button>
-            </span>
-          </div>
-        ))}
-        <p class="hint">Khoản bắt buộc và thiết yếu (học phí, subscription, quỹ, xăng) không bao giờ bị cắt tự động.</p>
-      </div>
+      <section class="group">
+        <h2 class="group-h">Thứ tự cắt khi hụt tiền</h2>
+        <div class="card">
+          {st.cutOrder.map((k, i) => (
+            <div class="form-row" key={k}>
+              <span>
+                {i + 1}. {CUT_NAME[k]}
+              </span>
+              <span style={{ display: 'flex', marginRight: '-10px' }}>
+                <button class="icon-btn" aria-label={`Đưa ${CUT_NAME[k]} lên`} disabled={i === 0} onClick={() => moveCut(i, -1)}>
+                  ↑
+                </button>
+                <button class="icon-btn" aria-label={`Đưa ${CUT_NAME[k]} xuống`} disabled={i === st.cutOrder.length - 1} onClick={() => moveCut(i, 1)}>
+                  ↓
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+        <p class="group-f">Khoản bắt buộc và thiết yếu (học phí, subscription, quỹ, xăng) không bao giờ bị cắt tự động.</p>
+      </section>
 
-      <p class="section-label">Viết tắt</p>
-      <div class="card card-pad">
-        <label for="s-alias" class="sr-only">
-          Viết tắt, mỗi dòng một cặp
-        </label>
+      <section class="group">
+        <h2 class="group-h">
+          <label for="s-alias">Viết tắt</label>
+        </h2>
         <textarea
           id="s-alias"
           class="field"
-          style={{ minHeight: '6.5rem' }}
+          style={{ minHeight: '6rem' }}
           value={aliasText}
           onInput={(e) => setAliasText(e.currentTarget.value)}
           onBlur={saveAliases}
           placeholder={'ngy = Người yêu\nckhoan = Chứng khoán'}
         />
-        <p class="preview">Mỗi dòng một cặp: viết tắt = tên đầy đủ.</p>
-      </div>
+        <p class="group-f">Mỗi dòng một cặp: viết tắt = tên đầy đủ.</p>
+      </section>
 
-      <p class="section-label">Nhập số</p>
-      <div class="card">
-        <label class="form-row">
-          <span>Số không đơn vị là</span>
-          <select value={st.bareUnit} onChange={(e) => updateSettings({ bareUnit: Number(e.currentTarget.value) })}>
-            <option value={1000}>nghìn đồng</option>
-            <option value={1}>đồng</option>
-          </select>
-        </label>
-      </div>
+      <section class="group">
+        <h2 class="group-h">Nhập số</h2>
+        <div class="card">
+          <label class="form-row">
+            <span>Số không đơn vị là</span>
+            <select value={st.bareUnit} onChange={(e) => updateSettings({ bareUnit: Number(e.currentTarget.value) })}>
+              <option value={1000}>nghìn đồng</option>
+              <option value={1}>đồng</option>
+            </select>
+          </label>
+        </div>
+      </section>
 
-      <p class="section-label">Sao lưu</p>
-      <div class="card card-pad stack">
-        <p style={{ fontSize: '0.875rem' }}>
-          {backupAge === null ? 'Chưa sao lưu lần nào.' : backupAge === 0 ? 'Đã sao lưu hôm nay.' : `Sao lưu lần cuối ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này; Safari có thể xoá nếu lâu không mở app.
-        </p>
-        <button
-          class="btn"
-          onClick={() =>
-            exportBackup(t)
-              .then(() => onToast('Đã xuất sao lưu.'))
-              .catch(() => undefined)
-          }
-        >
-          Sao lưu ngay
-        </button>
-        <button class="btn secondary" onClick={() => fileRef.current?.click()}>
-          Khôi phục từ file
-        </button>
+      <section class="group">
+        <h2 class="group-h">Sao lưu</h2>
+        <div class="stack">
+          <button
+            class="btn"
+            onClick={() =>
+              exportBackup(t)
+                .then(() => onToast('Đã sao lưu.'))
+                .catch(() => undefined)
+            }
+          >
+            Sao lưu ngay
+          </button>
+          <button class="btn gray" onClick={() => fileRef.current?.click()}>
+            Khôi phục từ file
+          </button>
+          <button
+            class="btn gray"
+            onClick={() =>
+              exportIcs(t)
+                .then(() => onToast('Đã xuất lịch nhắc.'))
+                .catch(() => undefined)
+            }
+          >
+            Xuất lịch nhắc (.ics)
+          </button>
+        </div>
         <input
           ref={fileRef}
           type="file"
@@ -179,7 +198,6 @@ export function SettingsSheet({ s, t, onClose, onToast }: { s: AppState; t: ISOD
             if (!f) return;
             try {
               await importBackup(f);
-              onToast('Đã khôi phục dữ liệu.');
               onClose();
             } catch (err) {
               onToast((err as Error).message);
@@ -187,18 +205,10 @@ export function SettingsSheet({ s, t, onClose, onToast }: { s: AppState; t: ISOD
             e.currentTarget.value = '';
           }}
         />
-        <button
-          class="btn secondary"
-          onClick={() =>
-            exportIcs(t)
-              .then(() => onToast('Đã xuất lịch nhắc.'))
-              .catch(() => undefined)
-          }
-        >
-          Xuất lịch nhắc (.ics)
-        </button>
-        <p class="preview">Mở file .ics bằng Lịch để được nhắc trước 1 ngày mỗi khoản đến hạn.</p>
-      </div>
+        <p class="group-f">
+          {backupAge === null ? 'Chưa sao lưu lần nào.' : backupAge === 0 ? 'Đã sao lưu hôm nay.' : `Sao lưu lần cuối ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. Trên iPhone, chọn "Lưu vào Tệp" → iCloud Drive.
+        </p>
+      </section>
     </Sheet>
   );
 }

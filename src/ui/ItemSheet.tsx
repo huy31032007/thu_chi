@@ -1,11 +1,10 @@
 import { useState } from 'preact/hooks';
-import type { MonthId } from '../core/dates';
-import { WEEKDAY_LONG } from '../core/dates';
+import { WEEKDAY_LONG, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { parseLine } from '../core/parser/line';
-import type { CutKey, DateRule, PlanItem, Priority, Section } from '../core/types';
+import type { CutKey, DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
 import { updateItem, type AppState } from '../app/state';
-import { CloseButton, Sheet } from './common';
+import { Segmented, Sheet, SheetTop } from './common';
 
 interface Props {
   s: AppState;
@@ -26,8 +25,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const [grace, setGrace] = useState(item.graceDays);
   const [priority, setPriority] = useState<Priority>(item.priority);
   const [autopay, setAutopay] = useState(item.autopay);
+  const [wallet, setWallet] = useState<WalletTag | ''>(item.wallet ?? '');
   const [account, setAccount] = useState(item.account ?? '');
-  const [fx, setFx] = useState(item.fxBufferPct);
+  const [usd, setUsd] = useState(item.currency === 'USD');
+  const [fx, setFx] = useState(item.fxBufferPct || (item.currency === 'USD' ? 3 : 0));
   const [isRem, setIsRem] = useState(item.isRemainder);
   const [cut, setCut] = useState<CutKey | ''>(item.cutKey ?? '');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -38,18 +39,22 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const save = (e: Event) => {
     e.preventDefault();
     const dateRule: DateRule =
-      kind === 'day' ? { kind, day: Math.min(31, Math.max(1, day || 1)) } : kind === 'weekly' ? { kind, weekday: wd } : { kind };
+      kind === 'day' ? { kind, day: Math.min(31, Math.max(1, Math.trunc(day) || 1)) } : kind === 'weekly' ? { kind, weekday: wd } : { kind };
+    const exp = section === 'expense';
     const patch: Partial<PlanItem> = {
       sourceText: text.trim(),
       section,
       dateRule: section === 'allocation' ? { kind: 'none' } : dateRule,
-      graceDays: section === 'income' ? Math.max(0, grace || 0) : 0,
+      graceDays: section === 'income' ? Math.max(0, Math.trunc(grace) || 0) : 0,
       priority: section === 'allocation' ? (isRem ? 3 : 2) : section === 'income' ? 0 : priority,
-      autopay: section === 'expense' && autopay,
+      autopay: exp && autopay,
+      wallet: wallet || undefined,
       account: account.trim() || undefined,
-      fxBufferPct: section === 'expense' ? Math.max(0, fx || 0) : 0,
+      currency: exp && usd ? 'USD' : 'VND',
+      fxBufferPct: exp && usd ? Math.max(0, fx || 0) : 0,
       isRemainder: section === 'allocation' && isRem,
       cutKey: section === 'allocation' ? (isRem ? 'stocks' : cut || undefined) : undefined,
+      // Người dùng đã xem và lưu → coi như ngày thật.
       dateIsGuess: false,
     };
     const e2 = updateItem(month, item.id, patch);
@@ -60,14 +65,12 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   if (confirmDel) {
     return (
       <Sheet onClose={() => setConfirmDel(false)} labelledBy="del-h">
-        <h1 id="del-h" style={{ margin: '4px 0 0', fontSize: '1.25rem' }}>
-          Xoá dòng "{item.sourceText}"?
-        </h1>
-        <p>Dòng này sẽ biến mất khỏi kế hoạch tháng. Bạn có thể hoàn tác ngay sau khi xoá.</p>
+        <SheetTop id="del-h" title={`Xoá dòng "${item.sourceText}"?`} onClose={() => setConfirmDel(false)} />
+        <p>Dòng này sẽ biến mất khỏi kế hoạch tháng. Có thể hoàn tác trong 5 giây.</p>
         <button class="btn danger" onClick={() => onDelete(item)}>
           Xoá dòng
         </button>
-        <button class="btn secondary" data-autofocus onClick={() => setConfirmDel(false)}>
+        <button class="btn gray" data-autofocus onClick={() => setConfirmDel(false)}>
           Giữ lại
         </button>
       </Sheet>
@@ -76,11 +79,8 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
 
   return (
     <Sheet onClose={onClose} labelledBy="item-h">
-      <div class="sheet-top">
-        <h1 id="item-h">Sửa dòng</h1>
-        <CloseButton onClick={onClose} />
-      </div>
-      <form class="stack" onSubmit={save} style={{ gap: '14px' }}>
+      <SheetTop id="item-h" title="Sửa khoản" onClose={onClose} />
+      <form class="stack" onSubmit={save} style={{ gap: '16px' }}>
         <div>
           <label class="sr-only" for="it-text">
             Nội dung dòng
@@ -95,24 +95,21 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               setErr(null);
             }}
           />
-          <p class={'preview' + (!p.ok || err ? ' err' : '')} aria-live="polite">
+          <p class={'preview' + (!p.ok || err ? ' err' : ' gold')} aria-live="polite">
             {err ?? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message)}
           </p>
         </div>
 
-        <div class="seg" role="group" aria-label="Nhóm">
-          {(
-            [
-              ['income', 'Thu'],
-              ['expense', 'Chi'],
-              ['allocation', 'Chia'],
-            ] as [Section, string][]
-          ).map(([k, l]) => (
-            <button type="button" key={k} aria-pressed={section === k} onClick={() => setSection(k)}>
-              {l}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Nhóm"
+          value={section}
+          onChange={setSection}
+          options={[
+            ['income', 'Thu'],
+            ['expense', 'Chi'],
+            ['allocation', 'Linh hoạt'],
+          ]}
+        />
 
         {section !== 'allocation' && (
           <div class="card">
@@ -143,18 +140,22 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
                 </select>
               </label>
             )}
-            {kind === 'weekly' && <p class="hint">Mỗi lần = đơn giá; số lần = số sau dấu ×.</p>}
-            {kind === 'day' && <p class="hint">Ngày 29–31 ở tháng ngắn tính là ngày cuối tháng.</p>}
             {section === 'income' && kind !== 'none' && (
-              <>
-                <label class="form-row">
-                  <span>Có thể về trễ (ngày)</span>
-                  <input type="number" inputMode="numeric" min={0} max={30} value={grace} onInput={(e) => setGrace(Number(e.currentTarget.value))} />
-                </label>
-                <p class="hint">Chế độ Thận trọng tính như tiền về muộn nhất.</p>
-              </>
+              <label class="form-row">
+                <span>Có thể về trễ</span>
+                <input type="number" inputMode="numeric" min={0} max={30} value={grace} onInput={(e) => setGrace(Number(e.currentTarget.value))} aria-label="Số ngày có thể về trễ" />
+              </label>
             )}
-            {kind === 'none' && <p class="hint">Không có ngày thì khoản này không được tính vào lịch và tiền tiêu được.</p>}
+            <p class="hint" style={{ paddingTop: '4px' }}>
+              {kind === 'day'
+                ? 'Ngày 29–31 ở tháng ngắn tính là ngày cuối tháng.'
+                : kind === 'weekly'
+                  ? 'Mỗi lần = đơn giá; số lần = số sau dấu ×.'
+                  : kind === 'none'
+                    ? 'Không có ngày thì khoản này không tính vào lịch và tiền tiêu được.'
+                    : 'Tính vào ngày cuối cùng của tháng.'}
+              {section === 'income' && kind !== 'none' ? ' Thận trọng tính như tiền về muộn nhất.' : ''}
+            </p>
           </div>
         )}
 
@@ -163,23 +164,42 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <label class="form-row">
               <span>Mức ưu tiên</span>
               <select value={priority} onChange={(e) => setPriority(Number(e.currentTarget.value) as Priority)}>
-                <option value={0}>Bắt buộc, có hạn</option>
+                <option value={0}>Bắt buộc</option>
                 <option value={1}>Thiết yếu</option>
               </select>
             </label>
             <label class="form-row">
-              <span>Tự trừ thẻ</span>
-              <input type="checkbox" checked={autopay} onChange={(e) => setAutopay(e.currentTarget.checked)} />
+              <span>Thẻ tự trừ (Auto-pay)</span>
+              <input type="checkbox" class="switch" checked={autopay} onChange={(e) => setAutopay(e.currentTarget.checked)} />
             </label>
             <label class="form-row">
-              <span>Ví hoặc thẻ trừ</span>
-              <input type="text" placeholder="vd: Thẻ Visa" value={account} onInput={(e) => setAccount(e.currentTarget.value)} />
+              <span>Trả bằng USD</span>
+              <input type="checkbox" class="switch" checked={usd} onChange={(e) => setUsd(e.currentTarget.checked)} />
+            </label>
+            {usd && (
+              <label class="form-row">
+                <span>Đệm tỷ giá + phí (%)</span>
+                <input type="number" inputMode="decimal" min={0} max={20} step={0.5} value={fx} onInput={(e) => setFx(Number(e.currentTarget.value))} />
+              </label>
+            )}
+          </div>
+        )}
+
+        {section !== 'allocation' && (
+          <div class="card">
+            <label class="form-row">
+              <span>Ví</span>
+              <select value={wallet} onChange={(e) => setWallet(e.currentTarget.value as WalletTag | '')}>
+                <option value="">Không chọn</option>
+                <option value="card">Thẻ</option>
+                <option value="bank">Ngân hàng</option>
+                <option value="cash">Tiền mặt</option>
+              </select>
             </label>
             <label class="form-row">
-              <span>Đệm tỷ giá (%)</span>
-              <input type="number" inputMode="decimal" min={0} max={20} step={0.5} value={fx} onInput={(e) => setFx(Number(e.currentTarget.value))} />
+              <span>Tên thẻ/ví</span>
+              <input type="text" placeholder="vd: Visa" value={account} onInput={(e) => setAccount(e.currentTarget.value)} />
             </label>
-            <p class="hint">Dùng cho khoản trả bằng USD, vd Claude: giữ thêm 3% phòng tỷ giá và phí thẻ.</p>
           </div>
         )}
 
@@ -187,17 +207,17 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
           <div class="card">
             <label class="form-row">
               <span>Nhận phần còn lại</span>
-              <input type="checkbox" checked={isRem} onChange={(e) => setIsRem(e.currentTarget.checked)} />
+              <input type="checkbox" class="switch" checked={isRem} onChange={(e) => setIsRem(e.currentTarget.checked)} />
             </label>
             {isRem ? (
-              <p class="hint">Phần còn lại chia đôi với quỹ dự phòng cho tới khi quỹ đủ mục tiêu, sau đó về hết khoản này.</p>
+              <p class="hint">Phần còn lại chia với quỹ dự phòng tới khi quỹ đủ mục tiêu, sau đó về hết khoản này.</p>
             ) : (
               <label class="form-row">
-                <span>Khi hụt tiền</span>
+                <span>Khi hụt tiền, cắt như</span>
                 <select value={cut} onChange={(e) => setCut(e.currentTarget.value as CutKey | '')}>
-                  <option value="partner">Cắt như người yêu</option>
-                  <option value="fun">Cắt như đi chơi</option>
-                  <option value="stocks">Cắt như chứng khoán</option>
+                  <option value="partner">Người yêu</option>
+                  <option value="fun">Đi chơi</option>
+                  <option value="stocks">Chứng khoán</option>
                   <option value="">Cắt sau cùng</option>
                 </select>
               </label>
@@ -208,7 +228,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
         <button class="btn" type="submit" disabled={!p.ok}>
           Lưu
         </button>
-        <button type="button" class="link-btn" style={{ color: 'var(--warn-ink)', alignSelf: 'center' }} onClick={() => setConfirmDel(true)}>
+        <button type="button" class="btn danger" onClick={() => setConfirmDel(true)}>
           Xoá dòng
         </button>
       </form>

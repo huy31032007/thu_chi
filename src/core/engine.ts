@@ -115,3 +115,18 @@ export function monthsToBufferTarget(saved: number, target: number, perMonth: nu
   if (perMonth <= 0) return null;
   return Math.ceil((target - saved) / perMonth);
 }
+
+export interface FundProgress {
+  saved: number;
+  target: number;
+  /** 0–100, làm tròn xuống (không bao giờ báo 100% khi chưa đủ). */
+  pct: number;
+  monthsLeft: number | null;
+  done: boolean;
+}
+
+/** Tiến độ quỹ dự phòng so với mục tiêu 1 tháng chi cố định. */
+export function emergencyFundProgress(saved: number, target: number, perMonth: number): FundProgress {
+  const pct = target <= 0 ? 100 : Math.max(0, Math.min(100, Math.floor((saved * 100) / target)));
+  return { saved, target, pct, monthsLeft: monthsToBufferTarget(saved, target, perMonth), done: saved >= target };
+}
