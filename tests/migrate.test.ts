@@ -74,4 +74,28 @@ describe('migrate', () => {
     expect(guessWallet(undefined, true)).toBe('card');
     expect(guessWallet(undefined, false)).toBeUndefined();
   });
+
+  it('v2 → v3: thêm thư mục, khoản linh hoạt chuyển sang "Các khoản chi tiêu thêm"', () => {
+    const base = { id: 'x', sourceText: '', unitAmount: 500000, quantity: 1, amount: 500000, priority: 2, dateRule: { kind: 'none' }, graceDays: 0, autopay: false, currency: 'VND', fxBufferPct: 0, dateIsGuess: false };
+    const v2 = {
+      ...migrate(structuredClone(V1)),
+      schemaVersion: 2,
+    } as unknown as Record<string, unknown>;
+    const m = (v2.months as Record<string, { items: unknown[]; groups?: unknown }>)['2026-12'];
+    delete m.groups;
+    m.items = [
+      ...m.items.map((i) => ({ ...(i as object), groupId: undefined })),
+      { ...base, id: 'fun', section: 'allocation', label: 'Đi chơi', isRemainder: false, cutKey: 'fun' },
+      { ...base, id: 'ck', section: 'allocation', label: 'Chứng khoán', isRemainder: true, priority: 3, cutKey: 'stocks' },
+    ];
+    const s = migrate(v2);
+    const md = s.months['2026-12'];
+    expect(md.groups?.map((g) => g.name)).toEqual(['Các khoản thu cố định', 'Các khoản chi cố định', 'Các khoản chi tiêu thêm']);
+    const by = Object.fromEntries(md.items.map((i) => [i.id, i]));
+    expect(by.a.groupId).toBe('chi-co-dinh');
+    expect(by.b.groupId).toBe('thu-co-dinh');
+    expect(by.fun).toMatchObject({ section: 'expense', groupId: 'chi-them', priority: 2, cutKey: undefined });
+    expect(by.ck).toMatchObject({ section: 'allocation', isRemainder: true });
+    expect(md.items.filter((i) => i.section === 'allocation' && !i.isRemainder)).toEqual([]);
+  });
 });

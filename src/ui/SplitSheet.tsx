@@ -69,8 +69,8 @@ export function SplitSheet({ s, occId, occ, t, onClose, onUnreceive }: Props) {
 
       <p>
         {sp.windowEnd
-          ? `Khoản thu tiếp theo dự kiến muộn nhất ngày ${dayNum(sp.windowEnd)}. Chia theo thứ tự: khoản bắt buộc đến hạn trước, thiết yếu, quỹ dự phòng, rồi ngân sách linh hoạt.`
-          : 'Chia theo thứ tự: khoản bắt buộc, thiết yếu, quỹ dự phòng, rồi ngân sách linh hoạt.'}
+          ? `Khoản thu tiếp theo dự kiến muộn nhất ngày ${dayNum(sp.windowEnd)}. Chia theo thứ tự: khoản bắt buộc đến hạn trước, thiết yếu, rồi quỹ dự phòng.`
+          : 'Chia theo thứ tự: khoản bắt buộc, thiết yếu, rồi quỹ dự phòng.'}
       </p>
 
       <div class="card" style={{ ['--inset' as string]: '54px' }}>

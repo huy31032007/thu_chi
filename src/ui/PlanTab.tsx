@@ -1,11 +1,12 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { addMonths, monthNum, monthTitle, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { parseLine } from '../core/parser/line';
-import type { PlanItem, Section } from '../core/types';
-import { envelopesOf, summaryOf } from '../app/derive';
-import { addLine, copyFromMonth, type AppState } from '../app/state';
-import { IconChevron, NoteNum, Segmented } from './common';
+import { groupIdOf } from '../core/plan';
+import type { PlanGroup, PlanItem } from '../core/types';
+import { summaryOf } from '../app/derive';
+import { addGroup, addLine, copyFromMonth, deleteGroup, monthGroups, renameGroup, type AppState } from '../app/state';
+import { IconChevron, IconPlus, NoteNum, Sheet, SheetTop } from './common';
 
 interface Props {
   s: AppState;
@@ -16,7 +17,7 @@ interface Props {
   onClose: () => void;
 }
 
-const SECTION_NAME: Record<Section, string> = { income: 'Thu', expense: 'Chi', allocation: 'Linh hoạt' };
+type GroupEdit = { mode: 'new'; section: 'income' | 'expense' } | { mode: 'edit'; group: PlanGroup; count: number; last: boolean };
 
 function Tags({ it }: { it: PlanItem }) {
   return (
@@ -28,45 +29,136 @@ function Tags({ it }: { it: PlanItem }) {
   );
 }
 
-export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) {
-  const items = s.months[month]?.items ?? [];
-  const prev = addMonths(month, -1);
-  const prevItems = s.months[prev]?.items ?? [];
-  const sum = summaryOf(s, month);
-  const envs = envelopesOf(s, month);
-  const [section, setSection] = useState<Section>('expense');
+/** "130k × 4 lần" khi có nhiều lần. */
+function timesText(it: PlanItem, verb: string): string | undefined {
+  if (it.quantity > 1 && Number.isInteger(it.quantity)) return `${fmtK(it.unitAmount)} × ${it.quantity} lần ${verb}`;
+  return undefined;
+}
+
+function GroupSheet({ month, edit, onClose }: { month: MonthId; edit: GroupEdit; onClose: () => void }) {
+  const [name, setName] = useState(edit.mode === 'edit' ? edit.group.name : '');
+  const [confirmDel, setConfirmDel] = useState(false);
+  const sectionName = (edit.mode === 'new' ? edit.section : edit.group.section) === 'income' ? 'Thu' : 'Chi';
+  const save = (e: Event) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    if (edit.mode === 'new') addGroup(month, edit.section, name);
+    else renameGroup(month, edit.group.id, name);
+    onClose();
+  };
+  if (edit.mode === 'edit' && confirmDel) {
+    return (
+      <Sheet onClose={() => setConfirmDel(false)} labelledBy="gdel-h">
+        <SheetTop id="gdel-h" title={`Xoá thư mục "${edit.group.name}"?`} onClose={() => setConfirmDel(false)} />
+        <p>{edit.count > 0 ? `${edit.count} khoản bên trong cũng bị xoá. ` : ''}Có thể hoàn tác trong 5 giây.</p>
+        <button
+          class="btn danger"
+          onClick={() => {
+            deleteGroup(month, edit.group.id);
+            onClose();
+          }}
+        >
+          Xoá thư mục
+        </button>
+        <button class="btn gray" data-autofocus onClick={() => setConfirmDel(false)}>
+          Giữ lại
+        </button>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet onClose={onClose} labelledBy="group-h">
+      <SheetTop id="group-h" title={edit.mode === 'new' ? `Thư mục ${sectionName} mới` : 'Sửa thư mục'} onClose={onClose} />
+      <form class="stack" onSubmit={save} style={{ gap: '16px' }}>
+        <label class="sr-only" for="group-name">
+          Tên thư mục
+        </label>
+        <input
+          id="group-name"
+          class="field"
+          type="text"
+          data-autofocus
+          autocomplete="off"
+          placeholder={sectionName === 'Thu' ? 'vd: Các khoản thu cố định' : 'vd: Các khoản chi cố định'}
+          value={name}
+          onInput={(e) => setName(e.currentTarget.value)}
+        />
+        <button class="btn" type="submit" disabled={!name.trim()}>
+          {edit.mode === 'new' ? 'Tạo thư mục' : 'Lưu'}
+        </button>
+        {edit.mode === 'edit' && !edit.last && (
+          <button type="button" class="btn danger" onClick={() => setConfirmDel(true)}>
+            Xoá thư mục
+          </button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/** Ô thêm khoản nhanh ở cuối mỗi thư mục. */
+function GroupAdder({ s, month, group }: { s: AppState; month: MonthId; group: PlanGroup }) {
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const opts = { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases };
-
-  const by = (sec: Section) => items.filter((i) => i.section === sec);
-  const rem = items.find((i) => i.isRemainder);
-  const flex = by('allocation').filter((i) => !i.isRemainder);
-  const cutTotal = sum.cuts.reduce((a, c) => a + c.amount, 0);
-  const closed = s.closedMonths[month];
-
-  const preview = text.trim() ? parseLine(text, opts) : null;
-  const previewText = !preview
-    ? ''
-    : preview.ok
-      ? `${preview.label} · ${preview.isProduct ? `${fmtK(preview.unitAmount)} × ${preview.quantity} = ` : ''}${fmtK(preview.amount)} · ${SECTION_NAME[section]}`
-      : preview.message;
-
+  const p = text.trim() ? parseLine(text, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases }) : null;
   const submit = (e: Event) => {
     e.preventDefault();
     if (!text.trim()) return;
-    const r = addLine(month, section, text);
+    const r = addLine(month, group.section, text, undefined, group.id);
     if (!r.ok) return setErr(r.message);
     setText('');
     setErr(null);
   };
+  const hint = err ?? (p ? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message) : '');
+  return (
+    <form class="row group-add" onSubmit={submit}>
+      <span class="plus" aria-hidden="true">
+        <IconPlus />
+      </span>
+      <span class="grow">
+        <input
+          type="text"
+          class="inline-field"
+          aria-label={`Thêm khoản vào ${group.name}`}
+          placeholder={group.section === 'income' ? 'Thêm khoản, vd dạy thêm 160x4' : 'Thêm khoản, vd xăng 130x4'}
+          autocomplete="off"
+          enterkeyhint="done"
+          value={text}
+          onInput={(e) => {
+            setText(e.currentTarget.value);
+            setErr(null);
+          }}
+        />
+        {hint && (
+          <span class={'s ' + (err || (p && !p.ok) ? 'red' : 'gold')} aria-live="polite">
+            {hint}
+          </span>
+        )}
+      </span>
+    </form>
+  );
+}
+
+export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) {
+  const items = s.months[month]?.items ?? [];
+  const groups = monthGroups(s, month);
+  const prev = addMonths(month, -1);
+  const prevItems = s.months[prev]?.items ?? [];
+  const sum = summaryOf(s, month);
+  const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const rem = items.find((i) => i.isRemainder);
+  const cutTotal = sum.cuts.reduce((a, c) => a + c.amount, 0);
+  const closed = s.closedMonths[month];
+  const itemsOf = (g: PlanGroup) => items.filter((i) => groupIdOf(i, groups) === g.id);
+  const total = (xs: PlanItem[]) => xs.reduce((a, i) => a + i.amount, 0);
 
   const line = (it: PlanItem, right?: preact.ComponentChildren, sub?: string) => (
-    <button key={it.id} class="row" onClick={() => onEdit(it.id)} aria-label={`${it.sourceText}, ${fmtK(it.amount)}. Sửa`}>
+    <button key={it.id} class="row" onClick={() => onEdit(it.id)} aria-label={`${it.label}, ${fmtK(it.amount)}. Sửa`}>
       <span class="grow">
         <span class="t">
-          {it.sourceText}
+          {it.label}
           <Tags it={it} />
         </span>
         {sub && <span class="s">{sub}</span>}
@@ -74,6 +166,59 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
       {right ?? <NoteNum v={it.amount} class="amt math" />}
     </button>
   );
+
+  const sectionBlock = (section: 'income' | 'expense') => {
+    const gs = groups.filter((g) => g.section === section);
+    const verb = section === 'income' ? 'nhận' : 'chi';
+    return (
+      <>
+        <h2 class="section-h">
+          <span>{section === 'income' ? 'Thu' : 'Chi'}</span>
+          <NoteNum v={section === 'income' ? sum.income : sum.expense} class={'num ' + (section === 'income' ? 'green' : '')} />
+        </h2>
+        {gs.map((g) => {
+          const xs = itemsOf(g);
+          const open = !collapsed[g.id];
+          return (
+            <section class="group folder" key={g.id}>
+              <div class="group-h folder-h">
+                <button
+                  class="folder-toggle"
+                  aria-expanded={open}
+                  onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}
+                >
+                  <span class={'chev' + (open ? ' open' : '')} aria-hidden="true">
+                    <IconChevron size={14} />
+                  </span>
+                  <span>{g.name}</span>
+                  <span class="count">{xs.length}</span>
+                </button>
+                <span class="folder-r">
+                  <NoteNum v={total(xs)} class="num" />
+                  <button
+                    class="text-btn"
+                    aria-label={`Sửa thư mục ${g.name}`}
+                    onClick={() => setGroupEdit({ mode: 'edit', group: g, count: xs.length, last: gs.length <= 1 })}
+                  >
+                    Sửa
+                  </button>
+                </span>
+              </div>
+              {open && (
+                <div class="card">
+                  {xs.map((it) => line(it, undefined, timesText(it, verb)))}
+                  <GroupAdder s={s} month={month} group={g} />
+                </div>
+              )}
+            </section>
+          );
+        })}
+        <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
+          <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
+        </button>
+      </>
+    );
+  };
 
   return (
     <main class="screen" style={{ paddingTop: 0 }} aria-labelledby="plan-h">
@@ -136,127 +281,49 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
         )}
       </div>
 
-      {items.length === 0 ? (
-        <div class="empty">
-          <h2>Lập kế hoạch tháng {monthNum(month)}</h2>
-          <p>Dán ghi chú thu chi của bạn hoặc gõ từng dòng.</p>
-          <div class="stack">
-            {prevItems.length > 0 && (
-              <button class="btn" onClick={() => copyFromMonth(prev, month)}>
-                Chép từ tháng {monthNum(prev)}
-              </button>
-            )}
-            <button class={prevItems.length ? 'btn gray' : 'btn'} onClick={onPaste}>
-              Dán từ Ghi chú
-            </button>
-            <button class="btn gray" onClick={() => inputRef.current?.focus()}>
-              Gõ từng dòng
-            </button>
-          </div>
+      {items.length === 0 && prevItems.length > 0 && (
+        <div class="stack" style={{ padding: '0 16px 8px' }}>
+          <button class="btn" onClick={() => copyFromMonth(prev, month)}>
+            Chép từ tháng {monthNum(prev)}
+          </button>
         </div>
-      ) : (
-        <>
-          <section class="group">
-            <h2 class="group-h">
-              <span>Thu nhập</span>
-              <NoteNum v={sum.income} class="num" />
-            </h2>
-            <div class="card">{by('income').map((it) => line(it))}</div>
-          </section>
-
-          <section class="group">
-            <h2 class="group-h">
-              <span>Chi cố định & Thiết yếu</span>
-              <NoteNum v={sum.expense} class="num" />
-            </h2>
-            <div class="card">{by('expense').map((it) => line(it))}</div>
-          </section>
-
-          {flex.length > 0 && (
-            <section class="group">
-              <h2 class="group-h">
-                <span>Ngân sách linh hoạt</span>
-              </h2>
-              <div class="card">
-                {flex.map((it) => {
-                  const env = envs.find((e) => e.itemId === it.id);
-                  const after = sum.allocations[it.id] ?? it.amount;
-                  const right =
-                    after !== it.amount ? (
-                      <span class="amt">
-                        <span class="struck num">{fmtK(it.amount).replace('k', '')}</span>
-                        <NoteNum v={after} class="math" />
-                      </span>
-                    ) : undefined;
-                  const sub = env && env.spent > 0 ? `Đã tiêu ${fmtK(env.spent)} · còn ${fmtK(env.remaining)}${env.over ? ' · vượt hạn mức' : ''}` : undefined;
-                  return line(it, right, sub);
-                })}
-              </div>
-            </section>
-          )}
-
-          <section class="group">
-            <h2 class="group-h">
-              <span>Quỹ & Đầu tư</span>
-            </h2>
-            <div class="card">
-              {rem ? (
-                <>
-                  <button class="row" onClick={() => onEdit(rem.id)}>
-                    <span class="grow">
-                      <span class="t">Quỹ dự phòng</span>
-                      <span class="s">{sum.split.buffer > 0 ? `${s.settings.bufferPct}% phần dư tới khi đủ mục tiêu` : 'Đã đủ mục tiêu'}</span>
-                    </span>
-                    <NoteNum v={sum.split.buffer} class="amt math" />
-                  </button>
-                  {line(rem, <NoteNum v={sum.split.stocks} class="amt math" />, 'Nhận phần còn lại, chuyển cuối cùng')}
-                </>
-              ) : (
-                <div class="row">
-                  <span class="grow l2">Chưa chia</span>
-                  <NoteNum v={sum.remainder} class="amt math" />
-                </div>
-              )}
-            </div>
-            {sum.remainder < 0 && <p class="group-f red">Phần chia vượt phần còn lại {fmtK(-sum.remainder)}. Đã cắt theo thứ tự trong Cài đặt.</p>}
-          </section>
-        </>
       )}
 
-      <form class="adder" onSubmit={submit}>
-        <h2 class="group-h" style={{ padding: '0 16px' }}>
-          <label for="newline">Thêm dòng</label>
-        </h2>
-        <div style={{ marginBottom: '8px' }}>
-          <Segmented
-            label="Thêm vào nhóm"
-            value={section}
-            onChange={setSection}
-            options={[
-              ['income', 'Thu'],
-              ['expense', 'Chi'],
-              ['allocation', 'Linh hoạt'],
-            ]}
-          />
-        </div>
-        <input
-          id="newline"
-          ref={inputRef}
-          class="field"
-          type="text"
-          placeholder="xăng 130x4"
-          autocomplete="off"
-          enterkeyhint="done"
-          value={text}
-          onInput={(e) => {
-            setText(e.currentTarget.value);
-            setErr(null);
-          }}
-        />
-        <p class={'preview' + (err || (preview && !preview.ok) ? ' err' : preview?.ok ? ' gold' : '')} aria-live="polite">
-          {err ?? previewText}
-        </p>
-      </form>
+      {sectionBlock('income')}
+      {sectionBlock('expense')}
+
+      {items.length > 0 && (
+        <section class="group">
+          <h2 class="group-h">
+            <span>Quỹ & Đầu tư</span>
+          </h2>
+          <div class="card">
+            {rem ? (
+              <>
+                <button class="row" onClick={() => onEdit(rem.id)}>
+                  <span class="grow">
+                    <span class="t">Quỹ dự phòng</span>
+                    <span class="s">{sum.split.buffer > 0 ? `${s.settings.bufferPct}% phần dư tới khi đủ mục tiêu` : 'Đã đủ mục tiêu'}</span>
+                  </span>
+                  <NoteNum v={sum.split.buffer} class="amt math" />
+                </button>
+                {line(rem, <NoteNum v={sum.split.stocks} class="amt math" />, 'Nhận phần còn lại, chuyển cuối cùng')}
+              </>
+            ) : (
+              <button class="row" onClick={() => addLine(month, 'allocation', 'Chứng khoán 0')}>
+                <span class="grow">
+                  <span class="t">Chưa chia phần còn lại</span>
+                  <span class="s blue">Chạm để thêm khoản hứng dư (Chứng khoán)</span>
+                </span>
+                <NoteNum v={sum.remainder} class="amt math" />
+              </button>
+            )}
+          </div>
+          {sum.remainder < 0 && <p class="group-f red">Chi vượt thu {fmtK(-sum.remainder)}.</p>}
+        </section>
+      )}
+
+      {groupEdit && <GroupSheet month={month} edit={groupEdit} onClose={() => setGroupEdit(null)} />}
     </main>
   );
 }

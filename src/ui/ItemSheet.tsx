@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
 import { WEEKDAY_LONG, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
-import { parseLine } from '../core/parser/line';
-import type { CutKey, DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
-import { updateItem, type AppState } from '../app/state';
-import { Segmented, Sheet, SheetTop } from './common';
+import { composeSource, groupIdOf } from '../core/plan';
+import type { DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
+import { monthGroups, updateItem, type AppState } from '../app/state';
+import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 interface Props {
   s: AppState;
@@ -17,8 +17,13 @@ interface Props {
 type DateKind = DateRule['kind'];
 
 export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
-  const [text, setText] = useState(item.sourceText);
+  const groups = monthGroups(s, month);
+  const intQty = item.quantity >= 1 && Number.isInteger(item.quantity);
+  const [label, setLabel] = useState(item.label);
+  const [unitText, setUnitText] = useState(toInput(intQty ? item.unitAmount : item.amount));
+  const [qty, setQty] = useState(intQty ? item.quantity : 1);
   const [section, setSection] = useState<Section>(item.section);
+  const [groupId, setGroupId] = useState(groupIdOf(item, groups) ?? '');
   const [kind, setKind] = useState<DateKind>(item.dateRule.kind);
   const [day, setDay] = useState(item.dateRule.kind === 'day' ? item.dateRule.day : 1);
   const [wd, setWd] = useState(item.dateRule.kind === 'weekly' ? item.dateRule.weekday : 1);
@@ -29,35 +34,43 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const [account, setAccount] = useState(item.account ?? '');
   const [usd, setUsd] = useState(item.currency === 'USD');
   const [fx, setFx] = useState(item.fxBufferPct || (item.currency === 'USD' ? 3 : 0));
-  const [isRem, setIsRem] = useState(item.isRemainder);
-  const [cut, setCut] = useState<CutKey | ''>(item.cutKey ?? '');
   const [confirmDel, setConfirmDel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const p = parseLine(text, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
+  const unit = parseMoneyInput(unitText);
+  const q = Math.max(1, Math.min(99, Math.round(qty) || 1));
+  const valid = unit !== null && unit >= 0 && label.trim().length > 0;
+  const sectionGroups = groups.filter((g) => g.section === section);
+  const gid = sectionGroups.some((g) => g.id === groupId) ? groupId : sectionGroups[0]?.id;
 
   const save = (e: Event) => {
     e.preventDefault();
+    if (!valid || unit === null) return;
     const dateRule: DateRule =
       kind === 'day' ? { kind, day: Math.min(31, Math.max(1, Math.trunc(day) || 1)) } : kind === 'weekly' ? { kind, weekday: wd } : { kind };
     const exp = section === 'expense';
     const patch: Partial<PlanItem> = {
-      sourceText: text.trim(),
+      label: label.trim(),
+      unitAmount: unit,
+      quantity: q,
+      amount: unit * q,
+      sourceText: composeSource(label.trim(), unit, q),
+      groupId: section === 'allocation' ? undefined : gid,
       section,
       dateRule: section === 'allocation' ? { kind: 'none' } : dateRule,
       graceDays: section === 'income' ? Math.max(0, Math.trunc(grace) || 0) : 0,
-      priority: section === 'allocation' ? (isRem ? 3 : 2) : section === 'income' ? 0 : priority,
+      priority: section === 'allocation' ? 3 : section === 'income' ? 0 : priority,
       autopay: exp && autopay,
       wallet: wallet || undefined,
       account: account.trim() || undefined,
       currency: exp && usd ? 'USD' : 'VND',
       fxBufferPct: exp && usd ? Math.max(0, fx || 0) : 0,
-      isRemainder: section === 'allocation' && isRem,
-      cutKey: section === 'allocation' ? (isRem ? 'stocks' : cut || undefined) : undefined,
+      isRemainder: section === 'allocation',
+      cutKey: section === 'allocation' ? 'stocks' : undefined,
       // Người dùng đã xem và lưu → coi như ngày thật.
       dateIsGuess: false,
     };
-    const e2 = updateItem(month, item.id, patch);
+    const e2 = updateItem(month, item.id, patch, { parse: false });
     if (e2) return setErr(e2);
     onClose();
   };
@@ -81,35 +94,68 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
     <Sheet onClose={onClose} labelledBy="item-h">
       <SheetTop id="item-h" title="Sửa khoản" onClose={onClose} />
       <form class="stack" onSubmit={save} style={{ gap: '16px' }}>
-        <div>
-          <label class="sr-only" for="it-text">
-            Nội dung dòng
+        <div class="card">
+          <label class="form-row">
+            <span>Tên khoản</span>
+            <input
+              id="it-label"
+              type="text"
+              value={label}
+              autocomplete="off"
+              onInput={(e) => {
+                setLabel(e.currentTarget.value);
+                setErr(null);
+              }}
+            />
           </label>
-          <input
-            id="it-text"
-            class="field"
-            value={text}
-            autocomplete="off"
-            onInput={(e) => {
-              setText(e.currentTarget.value);
-              setErr(null);
-            }}
-          />
-          <p class={'preview' + (!p.ok || err ? ' err' : ' gold')} aria-live="polite">
-            {err ?? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message)}
-          </p>
+          <label class="form-row">
+            <span>Số tiền mỗi lần</span>
+            <input type="text" inputMode="decimal" placeholder="vd 130 hoặc 1tr6" value={unitText} onInput={(e) => setUnitText(e.currentTarget.value)} />
+          </label>
+          <div class="form-row">
+            <span>{section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
+            <span class="stepper" role="group" aria-label="Số lần">
+              <button type="button" aria-label="Bớt 1 lần" disabled={q <= 1} onClick={() => setQty(q - 1)}>
+                −
+              </button>
+              <input type="number" inputMode="numeric" min={1} max={99} value={q} aria-label="Số lần" onInput={(e) => setQty(Number(e.currentTarget.value))} />
+              <button type="button" aria-label="Thêm 1 lần" disabled={q >= 99} onClick={() => setQty(q + 1)}>
+                +
+              </button>
+            </span>
+          </div>
         </div>
+        <p class={'preview' + (!valid || err ? ' err' : ' gold')} aria-live="polite" style={{ marginTop: '-8px' }}>
+          {err ?? (valid && unit !== null ? `${q > 1 ? `${fmtK(unit)} × ${q} = ` : ''}${fmtK(unit * q)}` : !label.trim() ? 'Thiếu tên khoản' : 'Số tiền chưa đúng')}
+        </p>
 
-        <Segmented
-          label="Nhóm"
-          value={section}
-          onChange={setSection}
-          options={[
-            ['income', 'Thu'],
-            ['expense', 'Chi'],
-            ['allocation', 'Linh hoạt'],
-          ]}
-        />
+        {section !== 'allocation' ? (
+          <>
+            <Segmented
+              label="Nhóm"
+              value={section}
+              onChange={setSection}
+              options={[
+                ['income', 'Thu'],
+                ['expense', 'Chi'],
+              ]}
+            />
+            {sectionGroups.length > 0 && (
+              <div class="card">
+                <label class="form-row">
+                  <span>Thư mục</span>
+                  <select value={gid} style={{ width: "auto", maxWidth: "65%" }} onChange={(e) => setGroupId(e.currentTarget.value)}>
+                    {sectionGroups.map((g) => (
+                      <option value={g.id} key={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </>
+        ) : null}
 
         {section !== 'allocation' && (
           <div class="card">
@@ -166,6 +212,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               <select value={priority} onChange={(e) => setPriority(Number(e.currentTarget.value) as Priority)}>
                 <option value={0}>Bắt buộc</option>
                 <option value={1}>Thiết yếu</option>
+                <option value={2}>Không bắt buộc</option>
               </select>
             </label>
             <label class="form-row">
@@ -204,28 +251,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
         )}
 
         {section === 'allocation' && (
-          <div class="card">
-            <label class="form-row">
-              <span>Nhận phần còn lại</span>
-              <input type="checkbox" class="switch" checked={isRem} onChange={(e) => setIsRem(e.currentTarget.checked)} />
-            </label>
-            {isRem ? (
-              <p class="hint">Phần còn lại chia với quỹ dự phòng tới khi quỹ đủ mục tiêu, sau đó về hết khoản này.</p>
-            ) : (
-              <label class="form-row">
-                <span>Khi hụt tiền, cắt như</span>
-                <select value={cut} onChange={(e) => setCut(e.currentTarget.value as CutKey | '')}>
-                  <option value="partner">Người yêu</option>
-                  <option value="fun">Đi chơi</option>
-                  <option value="stocks">Chứng khoán</option>
-                  <option value="">Cắt sau cùng</option>
-                </select>
-              </label>
-            )}
-          </div>
+          <p class="hint">Khoản này nhận phần còn lại sau Thu − Chi, chia với quỹ dự phòng tới khi quỹ đủ mục tiêu.</p>
         )}
 
-        <button class="btn" type="submit" disabled={!p.ok}>
+        <button class="btn" type="submit" disabled={!valid}>
           Lưu
         </button>
         <button type="button" class="btn danger" onClick={() => setConfirmDel(true)}>
