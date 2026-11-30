@@ -43,6 +43,15 @@ export interface PlanItem {
   readonly fxBufferPct: number;
   /** Ngày đang là ví dụ do app đoán, người dùng chưa xác nhận. */
   readonly dateIsGuess: boolean;
+  /** Thư mục chứa khoản này (Thu/Chi). Không có hoặc không khớp → thư mục đầu tiên của nhóm. */
+  readonly groupId?: string;
+}
+
+/** Thư mục do người dùng tạo bên dưới Thu hoặc Chi, vd "Các khoản thu cố định". */
+export interface PlanGroup {
+  readonly id: string;
+  readonly section: 'income' | 'expense';
+  readonly name: string;
 }
 
 // ───────────── Sổ phát sinh (ngoài kế hoạch) ─────────────

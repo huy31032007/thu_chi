@@ -5,13 +5,16 @@ import type { DateOverrides, SplitRow, StatusMap } from '../core/cashflow';
 import { DEFAULT_CUT_ORDER } from '../core/engine';
 import type { ISODate, MonthId } from '../core/dates';
 import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
-import type { CutKey, LedgerEntry, PlanItem, TransferOut, WalletTag } from '../core/types';
+import { groupsOrDefault, toGrouped } from '../core/plan';
+import type { CutKey, LedgerEntry, PlanGroup, PlanItem, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface MonthData {
   id: MonthId;
   items: PlanItem[];
+  /** Thư mục bên dưới Thu/Chi (từ schema 3). */
+  groups?: PlanGroup[];
   createdFrom?: MonthId;
 }
 
@@ -145,6 +148,18 @@ function v1to2(r: Record<string, unknown>): Record<string, unknown> {
   return { ...r, months, ledger, overrides: {}, closedMonths: {}, schemaVersion: 2 };
 }
 
+/** v2 → v3: thêm thư mục Thu/Chi; bỏ phần Linh hoạt (khoản phân bổ thường → "Các khoản chi tiêu thêm"). */
+function v2to3(r: Record<string, unknown>): Record<string, unknown> {
+  const months: Record<string, MonthData> = {};
+  for (const [k, m] of Object.entries(isObj(r.months) ? r.months : {})) {
+    if (!isObj(m)) continue;
+    const md = m as unknown as MonthData;
+    const items = Array.isArray(md.items) ? md.items.map(toGrouped) : [];
+    months[k] = { ...md, items, groups: groupsOrDefault(md.groups) };
+  }
+  return { ...r, months, schemaVersion: 3 };
+}
+
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */
 export function migrate(raw: unknown): AppState {
   const base = emptyState();
@@ -155,6 +170,7 @@ export function migrate(raw: unknown): AppState {
   if (v > SCHEMA_VERSION) throw new Error('File sao lưu từ phiên bản app mới hơn. Hãy cập nhật app.');
   let r: Record<string, unknown> = raw;
   if (v < 2) r = v1to2(r);
+  if (v < 3) r = v2to3(r);
   const settings = isObj(r.settings) ? (r.settings as Partial<Settings>) : {};
   return {
     ...base,

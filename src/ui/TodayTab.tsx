@@ -19,7 +19,7 @@ interface Props {
   onBackup: () => void;
 }
 
-const PRIORITY_SUB: Record<number, string> = { 0: 'Bắt buộc', 1: 'Thiết yếu', 2: 'Linh hoạt', 3: 'Đầu tư' };
+const PRIORITY_SUB: Record<number, string> = { 0: 'Bắt buộc', 1: 'Thiết yếu', 2: 'Không bắt buộc', 3: 'Đầu tư' };
 
 function subText(o: Occurrence, done: boolean, t: ISODate, guess: boolean): string {
   if (done) return o.section === 'income' ? 'Đã nhận' : 'Đã trả';

@@ -5,9 +5,9 @@ import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
 import { parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
-import { copyPlan, makePlanItem, newId, normalizeRemainder } from '../core/plan';
+import { composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
-import type { LedgerEntry, PlanItem, Section, WalletTag } from '../core/types';
+import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
@@ -136,7 +136,41 @@ function removeEntries(s: AppState, pred: (e: LedgerEntry) => boolean): AppState
 
 function patchMonth(s: AppState, m: MonthId, fn: (items: PlanItem[]) => PlanItem[]): AppState {
   const cur = s.months[m] ?? { id: m, items: [] };
-  return { ...s, months: { ...s.months, [m]: { ...cur, items: normalizeRemainder(fn(cur.items)) } } };
+  return { ...s, months: { ...s.months, [m]: { ...cur, groups: groupsOrDefault(cur.groups), items: normalizeRemainder(fn(cur.items)) } } };
+}
+
+function patchGroups(s: AppState, m: MonthId, fn: (groups: PlanGroup[]) => PlanGroup[], fnItems: (items: PlanItem[]) => PlanItem[] = (x) => x): AppState {
+  const cur = s.months[m] ?? { id: m, items: [] };
+  return { ...s, months: { ...s.months, [m]: { ...cur, groups: fn(groupsOrDefault(cur.groups)), items: fnItems(cur.items) } } };
+}
+
+/** Thư mục của tháng (mặc định nếu tháng chưa có). */
+export function monthGroups(s: AppState, m: MonthId): PlanGroup[] {
+  return groupsOrDefault(s.months[m]?.groups);
+}
+
+export function addGroup(m: MonthId, section: 'income' | 'expense', name: string) {
+  const g: PlanGroup = { id: newId(), section, name: name.trim() };
+  commit(`Đã thêm thư mục "${g.name}".`, (st) => patchGroups(st, m, (gs) => [...gs, g]));
+}
+
+export function renameGroup(m: MonthId, id: string, name: string) {
+  commit('Đã đổi tên thư mục.', (st) => patchGroups(st, m, (gs) => gs.map((g) => (g.id === id ? { ...g, name: name.trim() } : g))));
+}
+
+/** Xoá thư mục cùng các khoản bên trong. */
+export function deleteGroup(m: MonthId, id: string) {
+  const before = monthGroups(state, m);
+  const g = before.find((x) => x.id === id);
+  if (!g) return;
+  commit(`Đã xoá thư mục "${g.name}".`, (st) =>
+    patchGroups(
+      st,
+      m,
+      (gs) => gs.filter((x) => x.id !== id),
+      (items) => items.filter((i) => groupIdOf(i, before) !== id),
+    ),
+  );
 }
 
 const parseOpts = () => ({ bareUnit: state.settings.bareUnit, aliases: state.settings.aliases });
@@ -146,6 +180,7 @@ export function addLine(
   section: Section,
   text: string,
   day?: number,
+  groupId?: string,
 ): { ok: true } | { ok: false; message: string } {
   const p = parseLine(text, parseOpts());
   if (!p.ok) return { ok: false, message: p.message };
@@ -159,20 +194,25 @@ export function addLine(
   });
   if ((state.months[m]?.items ?? []).some((i) => i.isRemainder)) item = { ...item, isRemainder: false };
   if (day && section !== 'allocation') item = { ...item, dateRule: { kind: 'day', day }, dateIsGuess: false };
+  if (groupId) {
+    item = { ...item, groupId };
+    // Chi tiêu thêm: không bắt buộc, không có ngày cố định.
+    if (groupId === GROUP_EXPENSE_EXTRA) item = { ...item, priority: 2, dateRule: day ? item.dateRule : { kind: 'none' }, dateIsGuess: false };
+  } else if (section !== 'allocation') item = toGrouped(item);
   commit(`Đã thêm "${item.sourceText}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
   return { ok: true };
 }
 
 export function importNote(m: MonthId, text: string) {
   const r = parseNote(text, parseOpts());
-  const items = r.items.map((n) => makePlanItem(n));
+  const items = r.items.map((n) => toGrouped(makePlanItem(n)));
   commit(`Đã thêm ${items.length} dòng vào kế hoạch.`, (st) => patchMonth(st, m, (old) => [...old, ...items]));
   return r;
 }
 
-export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>): string | null {
+export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>, opts: { parse?: boolean } = {}): string | null {
   let p2: Partial<PlanItem> = { ...patch };
-  if (patch.sourceText !== undefined) {
+  if (patch.sourceText !== undefined && opts.parse !== false) {
     const p = parseLine(patch.sourceText, parseOpts());
     if (!p.ok) return p.message;
     p2 = { ...p2, label: p.label, unitAmount: p.unitAmount, quantity: p.quantity, amount: p.amount };
@@ -188,6 +228,14 @@ export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>): st
   return null;
 }
 
+/** Đổi nhanh số lần nhận/chi (giữ số tiền mỗi lần). */
+export function setQuantity(m: MonthId, it: PlanItem, quantity: number) {
+  const q = Math.max(1, Math.min(99, Math.round(quantity)));
+  if (q === it.quantity) return;
+  const unit = it.quantity > 0 && Number.isInteger(it.quantity) ? it.unitAmount : it.amount;
+  updateItem(m, it.id, { quantity: q, unitAmount: unit, amount: unit * q, sourceText: composeSource(it.label, unit, q) }, { parse: false });
+}
+
 export function deleteItem(m: MonthId, it: PlanItem) {
   commit(`Đã xoá dòng "${it.sourceText}".`, (st) => patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)));
 }
@@ -196,7 +244,7 @@ export function copyFromMonth(from: MonthId, to: MonthId) {
   const src = state.months[from]?.items ?? [];
   commit(`Đã chép kế hoạch tháng ${Number(from.slice(5))}.`, (st) => ({
     ...st,
-    months: { ...st.months, [to]: { id: to, items: copyPlan(src), createdFrom: from } },
+    months: { ...st.months, [to]: { id: to, items: copyPlan(src), groups: monthGroups(st, from), createdFrom: from } },
   }));
 }
 

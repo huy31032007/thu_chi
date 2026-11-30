@@ -276,7 +276,7 @@ export interface SplitInput {
   allocDone: Record<string, number>;
 }
 
-const PRIORITY_TEXT: Record<number, string> = { 0: 'bắt buộc', 1: 'thiết yếu', 2: 'linh hoạt', 3: 'đầu tư' };
+const PRIORITY_TEXT: Record<number, string> = { 0: 'bắt buộc', 1: 'thiết yếu', 2: 'không bắt buộc', 3: 'đầu tư' };
 
 /**
  * Thuật toán tham lam theo hạn:
