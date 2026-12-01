@@ -20,6 +20,7 @@ import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
 import { computeMonth, emergencyFundProgress, type FundProgress, type MonthSummary } from '../core/engine';
 import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
 import { applySessions, sessionsDoneMap } from '../core/sessions';
+import { teachingSummary, type TeachingSummary } from '../core/teaching';
 import type { PlanItem } from '../core/types';
 import type { AppState } from './migrate';
 
@@ -180,4 +181,9 @@ export function deficitReport(s: AppState, t: ISODate): DeficitReport {
       cutOrder: s.settings.cutOrder,
     });
   });
+}
+
+/** Tổng hợp Đi dạy của một tháng (có memo theo trạng thái). */
+export function teachingOf(s: AppState, m: MonthId): TeachingSummary {
+  return memo(s, `teach:${m}`, () => teachingSummary(s.students, s.teachSessions, m));
 }

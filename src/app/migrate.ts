@@ -7,9 +7,9 @@ import type { ISODate, MonthId } from '../core/dates';
 import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
 import { autoSession, GROUP_EXPENSE_EDU, GROUP_EXPENSE_FIXED, GROUP_INCOME_EDU, GROUP_INCOME_FIXED, groupsOrDefault, toGrouped, withEducationGroups } from '../core/plan';
-import type { CutKey, LedgerEntry, PlanGroup, PlanItem, SessionLog, TransferOut, WalletTag } from '../core/types';
+import type { CutKey, LedgerEntry, PlanGroup, PlanItem, SessionLog, Student, TeachPayment, TeachSession, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export interface MonthData {
   id: MonthId;
@@ -66,8 +66,12 @@ export interface AppState {
   ledger: LedgerEntry[];
   overrides: DateOverrides;
   closedMonths: Record<MonthId, ClosedMonth>;
-  /** Sổ buổi dạy/học đã diễn ra (từ schema 4). */
+  /** Sổ buổi học (khoản chi theo buổi, từ schema 4). */
   sessions: SessionLog[];
+  /** Đi dạy (từ schema 5): hồ sơ học sinh, buổi dạy, các lần thu tiền. */
+  students: Student[];
+  teachSessions: TeachSession[];
+  teachPayments: TeachPayment[];
   settings: Settings;
 }
 
@@ -92,6 +96,9 @@ export function emptyState(): AppState {
     overrides: {},
     closedMonths: {},
     sessions: [],
+    students: [],
+    teachSessions: [],
+    teachPayments: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -194,6 +201,14 @@ export class NewerSchemaError extends Error {
   }
 }
 
+/**
+ * v4 → v5: thêm Đi dạy (học sinh, buổi dạy, lần thu).
+ * TODO(worker A): chuyển các khoản thu bySession cũ thành học sinh + buổi dạy rồi bỏ khỏi kế hoạch.
+ */
+function v4to5(r: Record<string, unknown>): Record<string, unknown> {
+  return { ...r, students: [], teachSessions: [], teachPayments: [], schemaVersion: 5 };
+}
+
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */
 export function migrate(raw: unknown): AppState {
   const base = emptyState();
@@ -206,6 +221,7 @@ export function migrate(raw: unknown): AppState {
   if (v < 2) r = v1to2(r);
   if (v < 3) r = v2to3(r);
   if (v < 4) r = v3to4(r);
+  if (v < 5) r = v4to5(r);
   const settings = isObj(r.settings) ? (r.settings as Partial<Settings>) : {};
   return {
     ...base,
@@ -216,6 +232,9 @@ export function migrate(raw: unknown): AppState {
     overrides: isObj(r.overrides) ? (r.overrides as DateOverrides) : {},
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
     sessions: Array.isArray(r.sessions) ? (r.sessions as SessionLog[]) : [],
+    students: Array.isArray(r.students) ? (r.students as Student[]) : [],
+    teachSessions: Array.isArray(r.teachSessions) ? (r.teachSessions as TeachSession[]) : [],
+    teachPayments: Array.isArray(r.teachPayments) ? (r.teachPayments as TeachPayment[]) : [],
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

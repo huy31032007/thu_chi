@@ -128,3 +128,39 @@ export interface TransferOut {
 }
 
 export type LedgerEntry = QuickExpense | BalanceAdjustment | ExtraIncome | EnvelopeRelease | TransferOut;
+
+// ───────────── Đi dạy: học sinh, buổi dạy, lần thu tiền ─────────────
+
+/** Hồ sơ người học. Đơn giá cố định cho 1 buổi; lịch dạy không cố định. */
+export interface Student {
+  readonly id: string;
+  readonly name: string;
+  /** Đồng / buổi (số nguyên > 0). */
+  readonly rate: number;
+  /** Ẩn khỏi danh sách đang dạy nhưng giữ lịch sử. */
+  readonly archived?: boolean;
+  readonly createdAt: ISODate;
+}
+
+/** Một buổi dạy đã diễn ra (kể cả dạy bù/dạy thêm). */
+export interface TeachSession {
+  readonly id: string;
+  readonly studentId: string;
+  readonly date: ISODate;
+  readonly note?: string;
+  /** Đơn giá của buổi này (chụp lại lúc ghi; buổi chưa thu đổi theo khi sửa đơn giá). */
+  readonly rate: number;
+  /** Có giá trị = đã thu tiền buổi này (thuộc lần thu `paymentId`). */
+  readonly paymentId?: string;
+}
+
+/** Một lần thu tiền: gom nhiều buổi của một học sinh, tương ứng một bút toán tiền vào. */
+export interface TeachPayment {
+  readonly id: string;
+  readonly studentId: string;
+  readonly date: ISODate;
+  readonly amount: number;
+  readonly sessionIds: readonly string[];
+  /** id bút toán `income` trong sổ phát sinh (bảng chia tiền có id `extra:<entryId>`). */
+  readonly entryId: string;
+}

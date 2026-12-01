@@ -76,3 +76,129 @@ describe('xoá khoản / thư mục kéo theo buổi đã ghi; hoàn tác khôi 
     expect(getState().sessions).toEqual([]);
   });
 });
+
+// ───────────── Đi dạy: thu tiền chạm vào số dư ─────────────
+import {
+  addStudent,
+  addTeachSession,
+  collectTeaching,
+  deleteStudent,
+  deleteTeachSession,
+  revertTeachPayment,
+  toggleSplitRow,
+  unreceiveExtra,
+  updateStudent,
+  updateTeachSession,
+} from '../src/app/state';
+
+describe('Đi dạy', () => {
+  const T = '2026-12-10';
+  const fresh = () => applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01' });
+  const setup = (n = 3) => {
+    fresh();
+    expect(addStudent('An', '160', T)).toEqual({ ok: true });
+    const id = getState().students[0].id;
+    for (let i = 0; i < n; i++) addTeachSession(id, T, `2026-12-0${i + 1}`);
+    return id;
+  };
+
+  it('thêm học sinh: kiểm tra đầu vào, không trùng tên', () => {
+    fresh();
+    expect(addStudent('', '160', T)).toMatchObject({ ok: false, field: 'name' });
+    expect(addStudent('An', 'abc', T)).toMatchObject({ ok: false, field: 'rate' });
+    expect(addStudent('An', '0', T)).toMatchObject({ ok: false });
+    expect(addStudent('An', '160k', T)).toEqual({ ok: true });
+    expect(addStudent(' an ', '200', T)).toMatchObject({ ok: false, field: 'name' });
+    expect(getState().students[0].rate).toBe(160 * K);
+  });
+
+  it('chấm buổi: mặc định hôm nay, dạy bù ngày khác kèm ghi chú, ngày sai bị từ chối', () => {
+    const id = setup(0);
+    expect(addTeachSession(id, T)).toEqual({ ok: true });
+    expect(addTeachSession(id, T, '2026-12-03', 'dạy bù')).toEqual({ ok: true });
+    expect(addTeachSession(id, T, '2026-13-40')).toMatchObject({ ok: false, field: 'date' });
+    const ss = getState().teachSessions;
+    expect(ss.map((s) => [s.date, s.note, s.rate])).toEqual([[T, undefined, 160 * K], ['2026-12-03', 'dạy bù', 160 * K]]);
+  });
+
+  it('thu tiền: số dư tăng đúng, buổi thành Đã thu, có bảng chia; hoàn lại trả đủ', () => {
+    const id = setup(3);
+    const ids = getState().teachSessions.map((s) => s.id);
+    const r = collectTeaching(id, ids.slice(0, 2), T);
+    expect(r.ok).toBe(true);
+    let s = getState();
+    expect(s.balance).toBe(1_000 * K + 320 * K);
+    expect(s.teachSessions.filter((x) => x.paymentId).length).toBe(2);
+    expect(s.teachPayments).toHaveLength(1);
+    expect(s.ledger.filter((e) => e.kind === 'income')).toHaveLength(1);
+    expect(r.ok && s.splits[r.splitId]).toBeTruthy();
+    // không thu lại buổi đã thu
+    expect(collectTeaching(id, [ids[0]], T)).toMatchObject({ ok: false });
+    expect(getState().balance).toBe(1_320 * K);
+    expect(revertTeachPayment(s.teachPayments[0].id)).toBe(true);
+    s = getState();
+    expect(s.balance).toBe(1_000 * K);
+    expect(s.teachSessions.some((x) => x.paymentId)).toBe(false);
+    expect(s.teachPayments).toEqual([]);
+    expect(s.ledger).toEqual([]);
+    expect(Object.keys(s.splits)).toEqual([]);
+  });
+
+  it('hoàn lại khi đã chuyển một phần vào quỹ: số dư và quỹ về đúng', () => {
+    const id = setup(2);
+    const r = collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
+    if (!r.ok) throw new Error(r.message);
+    const sp = getState().splits[r.splitId];
+    const row = sp.rows.find((x) => x.kind === 'buffer' || x.kind === 'stocks');
+    if (row) toggleSplitRow(r.splitId, row.key, T);
+    revertTeachPayment(getState().teachPayments[0].id);
+    const s = getState();
+    expect([s.balance, s.bufferSaved, s.ledger.length]).toEqual([1_000 * K, 0, 0]);
+  });
+
+  it('"Bỏ đánh dấu đã nhận" ở bảng chia của lần thu cũng hoàn lại cả lần thu', () => {
+    const id = setup(2);
+    const r = collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
+    if (!r.ok) throw new Error(r.message);
+    unreceiveExtra(r.splitId);
+    const s = getState();
+    expect([s.balance, s.teachPayments.length, s.teachSessions.some((x) => x.paymentId)]).toEqual([1_000 * K, 0, false]);
+  });
+
+  it('hoàn tác (Undo) lần thu khôi phục nguyên trạng', () => {
+    const id = setup(2);
+    const before = getState();
+    collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
+    expect(undo(lastToken)).toBe(true);
+    expect(getState()).toBe(before);
+  });
+
+  it('buổi đã thu không sửa/xoá được; học sinh đã có lần thu chỉ ẩn được', () => {
+    const id = setup(2);
+    const ss = getState().teachSessions;
+    collectTeaching(id, [ss[0].id], T);
+    expect(deleteTeachSession(ss[0].id)).toBe(false);
+    expect(updateTeachSession(ss[0].id, { note: 'x' })).toMatchObject({ ok: false });
+    expect(updateTeachSession(ss[1].id, { date: '2026-12-08', note: ' bù ' })).toEqual({ ok: true });
+    expect(getState().teachSessions.find((x) => x.id === ss[1].id)).toMatchObject({ date: '2026-12-08', note: 'bù' });
+    expect(deleteTeachSession(ss[1].id)).toBe(true);
+    expect(deleteStudent(id)).toBe(false);
+    expect(updateStudent(id, { archived: true })).toEqual({ ok: true });
+    expect(getState().students[0].archived).toBe(true);
+  });
+
+  it('đổi đơn giá: buổi chưa thu đổi theo, buổi đã thu giữ nguyên; xoá học sinh chưa thu tiền', () => {
+    const id = setup(3);
+    const ss = getState().teachSessions;
+    collectTeaching(id, [ss[0].id], T);
+    expect(updateStudent(id, { rateText: '180' })).toEqual({ ok: true });
+    expect(getState().teachSessions.map((x) => x.rate / K)).toEqual([160, 180, 180]);
+    expect(updateStudent(id, { rateText: '' })).toMatchObject({ ok: false, field: 'rate' });
+    fresh();
+    addStudent('Bình', '100', T);
+    const b = getState().students[0].id;
+    addTeachSession(b, T);
+    expect(deleteStudent(b)).toBe(true);
+    expect([getState().students.length, getState().teachSessions.length]).toEqual([0, 0]);
+  });
+});
