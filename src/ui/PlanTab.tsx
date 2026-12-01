@@ -1,12 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { addMonths, monthNum, monthTitle, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
-import { parseLine } from '../core/parser/line';
 import { groupIdOf } from '../core/plan';
 import type { PlanGroup, PlanItem } from '../core/types';
 import { summaryOf } from '../app/derive';
-import { addGroup, addLine, copyFromMonth, deleteGroup, monthGroups, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconPencil, IconPlus, NoteNum, Sheet, SheetTop } from './common';
+import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
+import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
 
 interface Props {
   s: AppState;
@@ -96,45 +95,78 @@ function GroupSheet({ month, edit, onClose }: { month: MonthId; edit: GroupEdit;
   );
 }
 
-/** Ô thêm khoản nhanh ở cuối mỗi thư mục. */
-function GroupAdder({ s, month, group }: { s: AppState; month: MonthId; group: PlanGroup }) {
-  const [text, setText] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const p = text.trim() ? parseLine(text, { bareUnit: s.settings.bareUnit, aliases: s.settings.aliases }) : null;
+/** Ô thêm khoản ở cuối mỗi thư mục: tên và số tiền tách riêng, nút + để thêm. */
+function GroupAdder({ month, group }: { month: MonthId; group: PlanGroup }) {
+  const [name, setName] = useState('');
+  const [amt, setAmt] = useState('');
+  const [err, setErr] = useState<{ field: 'name' | 'amount'; message: string } | null>(null);
+  const amtRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const p = amt.trim() ? parseAmount(amt) : null;
+  const ready = !!name.trim() && !!p?.ok;
   const submit = (e: Event) => {
     e.preventDefault();
-    if (!text.trim()) return;
-    const r = addLine(month, group.section, text, undefined, group.id);
-    if (!r.ok) return setErr(r.message);
-    setText('');
+    if (!name.trim()) return nameRef.current?.focus();
+    if (!amt.trim()) return amtRef.current?.focus();
+    const r = addItem(month, group.section, name, amt, group.id);
+    if (!r.ok) return setErr({ field: r.field, message: r.message });
+    setName('');
+    setAmt('');
     setErr(null);
+    nameRef.current?.focus();
   };
-  const hint = err ?? (p ? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message) : '');
+  const hint = err?.message ?? (p ? (p.ok ? (p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ${fmtK(p.amount)}` : fmtK(p.amount)) : p.message) : '');
+  const income = group.section === 'income';
   return (
-    <form class="row group-add" onSubmit={submit}>
-      <span class="plus" aria-hidden="true">
-        <IconPlus />
-      </span>
-      <span class="grow">
+    <form class="group-add" onSubmit={submit} aria-label={`Thêm khoản vào ${group.name}`}>
+      <div class="add-fields">
         <input
+          ref={nameRef}
           type="text"
-          class="inline-field"
-          aria-label={`Thêm khoản vào ${group.name}`}
-          placeholder={group.section === 'income' ? 'Thêm khoản, vd dạy thêm 160x4' : 'Thêm khoản, vd xăng 130x4'}
+          class="add-input add-name"
+          aria-label="Tên khoản"
+          placeholder={income ? 'Tên, vd Lương' : 'Tên, vd Xăng'}
           autocomplete="off"
-          enterkeyhint="done"
-          value={text}
+          enterkeyhint="next"
+          value={name}
+          aria-invalid={err?.field === 'name'}
           onInput={(e) => {
-            setText(e.currentTarget.value);
+            setName(e.currentTarget.value);
+            setErr(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              amtRef.current?.focus();
+            }
+          }}
+        />
+        <input
+          ref={amtRef}
+          type="text"
+          inputMode="text"
+          class="add-input add-amt num"
+          aria-label="Số tiền (nghìn đồng), vd 45, 35k, 130x4"
+          placeholder={income ? '160x4' : '130x4'}
+          autocomplete="off"
+          autocapitalize="off"
+          enterkeyhint="done"
+          value={amt}
+          aria-invalid={err?.field === 'amount' || (p ? !p.ok : false)}
+          onInput={(e) => {
+            setAmt(e.currentTarget.value);
             setErr(null);
           }}
         />
-        {hint && (
-          <span class={'s ' + (err || (p && !p.ok) ? 'red' : 'gold')} aria-live="polite">
-            {hint}
-          </span>
-        )}
-      </span>
+        <button type="submit" class={'add-btn' + (ready ? ' ready' : '')} aria-label="Thêm khoản">
+          <IconPlus />
+        </button>
+      </div>
+      {hint && (
+        <span class={'add-hint ' + (err || (p && !p.ok) ? 'red' : 'gold')} aria-live="polite">
+          {hint}
+        </span>
+      )}
     </form>
   );
 }
@@ -154,18 +186,34 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
   const itemsOf = (g: PlanGroup) => items.filter((i) => groupIdOf(i, groups) === g.id);
   const total = (xs: PlanItem[]) => xs.reduce((a, i) => a + i.amount, 0);
 
-  const line = (it: PlanItem, right?: preact.ComponentChildren, sub?: string) => (
-    <button key={it.id} class="row" onClick={() => onEdit(it.id)} aria-label={`${it.label}, ${fmtK(it.amount)}. Sửa`}>
-      <span class="grow">
-        <span class="t">
-          {it.label}
-          <Tags it={it} />
+  const line = (it: PlanItem, right?: preact.ComponentChildren, sub?: string, deletable = false) => {
+    const row = (
+      <button key={deletable ? undefined : it.id} class="row" onClick={() => onEdit(it.id)} aria-label={`${it.label}, ${fmtK(it.amount)}. Sửa`}>
+        <span class="grow">
+          <span class="t">
+            {it.label}
+            <Tags it={it} />
+          </span>
+          {sub && <span class="s">{sub}</span>}
         </span>
-        {sub && <span class="s">{sub}</span>}
-      </span>
-      {right ?? <NoteNum v={it.amount} class="amt math" />}
-    </button>
-  );
+        {right ?? (
+          <span class="amt-cell">
+            <NoteNum v={it.amount} class="amt math" />
+            <span class="unit">k</span>
+          </span>
+        )}
+      </button>
+    );
+    if (!deletable) return row;
+    return (
+      <div class="row-wrap item-row" key={it.id}>
+        {row}
+        <button class="row-del" aria-label={`Xoá ${it.label}`} onClick={() => deleteItem(month, it)}>
+          <IconTrash />
+        </button>
+      </div>
+    );
+  };
 
   const sectionBlock = (section: 'income' | 'expense') => {
     const gs = groups.filter((g) => g.section === section);
@@ -205,8 +253,8 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
               </div>
               {open && (
                 <div class="folder-list" id={bodyId}>
-                  {xs.map((it) => line(it, undefined, timesText(it, verb)))}
-                  <GroupAdder s={s} month={month} group={g} />
+                  {xs.map((it) => line(it, undefined, timesText(it, verb), true))}
+                  <GroupAdder month={month} group={g} />
                 </div>
               )}
             </section>

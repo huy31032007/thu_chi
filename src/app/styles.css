@@ -49,8 +49,8 @@
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
   --bounce: cubic-bezier(0.34, 1.45, 0.5, 1);
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+  --font: 'Saira', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, system-ui, sans-serif;
+  --font-display: 'Saira Condensed', 'Saira', -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
   --font-rounded: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
@@ -1517,4 +1517,143 @@ h1[tabindex='-1']:focus {
 }
 .screen {
   padding-bottom: calc(env(safe-area-inset-bottom) + 110px);
+}
+
+/* ───── Ô thêm khoản: tên | số tiền | + ───── */
+.group-add {
+  display: block;
+  padding: 10px 10px 10px 14px;
+  min-height: 0;
+}
+.add-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.add-input {
+  min-width: 0;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--label);
+  font: inherit;
+  font-size: 1rem; /* ≥16px: iOS không tự phóng to */
+  padding: 0 12px;
+}
+.add-input::placeholder {
+  color: var(--label-3);
+}
+.add-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.add-name {
+  flex: 1 1 auto;
+}
+.add-amt {
+  flex: 0 0 6.5rem;
+  width: 6.5rem;
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.add-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-press);
+  transition:
+    background 0.16s var(--ease),
+    transform 0.16s var(--ease);
+}
+.add-btn.ready {
+  background: var(--accent-press);
+  color: #fff;
+}
+.add-btn:active {
+  transform: scale(0.94);
+}
+.add-hint {
+  display: block;
+  margin: 6px 4px 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dòng khoản: tên trái, số tiền phải, nút xoá */
+.item-row > .row {
+  padding-right: 4px;
+}
+.amt-cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  white-space: nowrap;
+}
+.amt-cell .unit {
+  font-size: 0.8125rem;
+  color: var(--label-2);
+  font-weight: 600;
+}
+.row-del {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--label-3);
+  transition:
+    background 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+.row-del:hover,
+.row-del:active {
+  background: var(--red-tint);
+  color: var(--red-ink);
+}
+
+/* ───── Kiểu chữ khối đậm (Saira Condensed) cho tiêu đề và số tiền ───── */
+.large-title,
+.section-h,
+.folder-name,
+.hero-num,
+.big-amt,
+.sheet-top h1,
+.summary-card .v,
+.section-total,
+.row .amt,
+.amt-cell,
+.day-total .v,
+.empty h2 {
+  font-family: var(--font-display);
+}
+.section-h {
+  font-weight: 800;
+  letter-spacing: 0.005em;
+}
+.folder-name {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.row .amt,
+.amt-cell {
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: 0.01em;
+}
+.summary-card .v {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.hero-num {
+  font-weight: 800;
+  letter-spacing: -0.005em;
 }

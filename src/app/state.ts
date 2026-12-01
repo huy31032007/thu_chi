@@ -3,7 +3,8 @@ import { splitInflow, waitingText, type Occurrence } from '../core/cashflow';
 import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
 import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
-import { parseLine } from '../core/parser/line';
+import { evalExpr } from '../core/parser/expr';
+import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
@@ -201,6 +202,52 @@ export function addLine(
   } else if (section !== 'allocation') item = toGrouped(item);
   commit(`Đã thêm "${item.sourceText}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
   return { ok: true };
+}
+
+/**
+ * Thêm khoản với tên và số tiền nhập riêng. Số tiền vẫn hiểu kiểu Math Notes:
+ * "130x4" (đơn giá × số lần), "1tr6", "35k", "1.375".
+ */
+export function addItem(
+  m: MonthId,
+  section: Section,
+  name: string,
+  amountText: string,
+  groupId?: string,
+): { ok: true } | { ok: false; field: 'name' | 'amount'; message: string } {
+  const label = name.trim();
+  if (!label) return { ok: false, field: 'name', message: 'Nhập tên khoản' };
+  const r = parseAmount(amountText);
+  if (!r.ok) return { ok: false, field: 'amount', message: r.message };
+  let item = makePlanItem({
+    section,
+    sourceText: `${label} ${amountText.trim()}`,
+    label: applyAlias(label, state.settings.aliases),
+    unitAmount: r.unitAmount,
+    quantity: r.quantity,
+    amount: r.amount,
+  });
+  if ((state.months[m]?.items ?? []).some((i) => i.isRemainder)) item = { ...item, isRemainder: false };
+  if (groupId) {
+    item = { ...item, groupId };
+    if (groupId === GROUP_EXPENSE_EXTRA) item = { ...item, priority: 2, dateRule: { kind: 'none' }, dateIsGuess: false };
+  } else if (section !== 'allocation') item = toGrouped(item);
+  commit(`Đã thêm "${item.label}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
+  return { ok: true };
+}
+
+/** Đọc ô số tiền: kết quả đồng (số nguyên) hoặc thông báo lỗi. */
+export function parseAmount(
+  text: string,
+): { ok: true; amount: number; unitAmount: number; quantity: number; isProduct: boolean } | { ok: false; message: string } {
+  if (!text.trim()) return { ok: false, message: 'Nhập số tiền, vd 45 hoặc 130x4' };
+  try {
+    const r = evalExpr(text.trim(), state.settings.bareUnit);
+    if (r.amount < 0) return { ok: false, message: 'Số tiền không được âm' };
+    return { ok: true, ...r };
+  } catch {
+    return { ok: false, message: 'Không hiểu số tiền, vd 45, 35k, 1tr6, 130x4' };
+  }
 }
 
 export function importNote(m: MonthId, text: string) {

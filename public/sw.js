@@ -3,7 +3,7 @@
 // - Mở trang: thử mạng trước (để nhận bản mới), mất mạng thì dùng bản đã lưu.
 // - File tĩnh (tên có mã hash): dùng bản đã lưu trước.
 // Dữ liệu thu chi KHÔNG đi qua đây: nó nằm trong IndexedDB trên máy.
-const CACHE = 'thu-chi-v2';
+const CACHE = 'thu-chi-v3';
 // Một số máy chủ gửi "Vary: Origin"; script module có header Origin nên phải bỏ qua Vary khi tra.
 const MATCH = { ignoreVary: true };
 const SHELL = ['./', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
@@ -17,6 +17,16 @@ async function precache() {
   );
   await cache.put('./index.html', res);
   await cache.addAll([...SHELL, ...assets]);
+  // Font nhúng nằm trong CSS: lưu sẵn bản tiếng Việt + latin để chạy offline ngay lần đầu.
+  const fonts = new Set();
+  for (const css of assets.filter((a) => a.endsWith('.css'))) {
+    const text = await (await cache.match(css, MATCH)).text();
+    for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
+      const u = m[1].replace(/["']/g, '');
+      if (/vietnamese|latin-[0-9]/.test(u) && !/latin-ext/.test(u)) fonts.add(new URL(u, new URL(css, location.href)).href);
+    }
+  }
+  await Promise.all([...fonts].map((u) => cache.add(u).catch(() => undefined)));
 }
 
 self.addEventListener('install', (e) => {

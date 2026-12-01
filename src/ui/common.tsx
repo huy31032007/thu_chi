@@ -90,6 +90,12 @@ export const IconPlus = () => (
     <path d="M12 5v14M5 12h14" />
   </svg>
 );
+export const IconTrash = () => (
+  <svg {...base(19, 2)}>
+    <path d="M4 7h16M10 11v6M14 11v6" />
+    <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7" />
+  </svg>
+);
 export const IconCheck = () => (
   <svg {...base(14, 3)}>
     <path d="M5 12.5l4.5 4.5L19 7.5" />

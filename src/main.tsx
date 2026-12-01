@@ -1,4 +1,12 @@
 import { render } from 'preact';
+// Font nhúng sẵn (chạy offline, đủ dấu tiếng Việt): Saira cho chữ thường, Saira Condensed cho tiêu đề và số tiền.
+import '@fontsource/saira/400.css';
+import '@fontsource/saira/500.css';
+import '@fontsource/saira/600.css';
+import '@fontsource/saira/700.css';
+import '@fontsource/saira-condensed/600.css';
+import '@fontsource/saira-condensed/700.css';
+import '@fontsource/saira-condensed/800.css';
 import './app/styles.css';
 import { initStore } from './app/state';
 import { requestPersist } from './app/storage';
