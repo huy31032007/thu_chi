@@ -108,9 +108,13 @@ export function teachingSummary(students: readonly Student[], sessions: readonly
   return { rows, month, outstandingAll };
 }
 
-/** Thu nhập đi dạy của tháng (mọi học sinh, đã thu hoặc chưa) — dùng cộng vào tổng Thu của kế hoạch. */
-export function teachingIncomeOfMonth(sessions: readonly TeachSession[], monthId: MonthId): number {
-  return sessions.reduce((a, s) => (monthOf(s.date) === monthId ? a + s.rate : a), 0);
+/**
+ * Thu nhập đi dạy của tháng (đã thu hoặc chưa) — dùng cộng vào tổng Thu của kế hoạch.
+ * Có `students` thì chỉ tính buổi của học sinh còn hồ sơ (khớp với bảng Đi dạy, vốn chỉ liệt kê học sinh có hồ sơ).
+ */
+export function teachingIncomeOfMonth(sessions: readonly TeachSession[], monthId: MonthId, students?: readonly Pick<Student, 'id'>[]): number {
+  const ids = students ? new Set(students.map((x) => x.id)) : null;
+  return sessions.reduce((a, s) => (monthOf(s.date) === monthId && (!ids || ids.has(s.studentId)) ? a + s.rate : a), 0);
 }
 
 export const unpaidOf = (sessions: readonly TeachSession[], studentId: string): TeachSession[] =>
@@ -163,6 +167,70 @@ export function changeRate(sessions: readonly TeachSession[], studentId: string,
     return { ...s, rate };
   });
   return changed ? out : sessions;
+}
+
+export interface TeachingRepair {
+  students: Student[];
+  teachSessions: TeachSession[];
+  teachPayments: TeachPayment[];
+  /** Lần thu bị gỡ (trùng buổi với lần thu khác): bên gọi phải gỡ bút toán tiền vào + bảng chia của chúng. */
+  dropped: TeachPayment[];
+  /** Học sinh được khôi phục vì còn buổi/lần thu trỏ tới. */
+  restored: Student[];
+}
+
+/**
+ * Chuẩn hoá Đi dạy sau khi gộp dữ liệu hai máy. Trả null nếu không có gì phải sửa.
+ *
+ * 1. Mỗi buổi chỉ thuộc tối đa MỘT lần thu. Hai máy cùng thu một buổi lúc offline → hai lần thu tranh nhau:
+ *    lần thu sớm nhất (ngày, rồi id) thắng; lần thu thua bị gỡ TRỌN VẸN (như "Hoàn lại lần thu"),
+ *    các buổi chỉ thuộc nó trở về "Chưa thu". Gỡ trọn vẹn để luôn giữ bất biến:
+ *    tiền của lần thu = Σ đơn giá các buổi trỏ về nó (không bao giờ đếm một buổi hai lần).
+ *    Kết quả không phụ thuộc máy nào gộp trước → hai máy hội tụ.
+ * 2. Buổi trỏ tới lần thu không còn tồn tại → bỏ đánh dấu đã thu (không có bút toán tiền nào cho nó).
+ * 3. Buổi/lần thu của học sinh đã bị xoá ở máy kia → khôi phục hồ sơ học sinh từ `known`
+ *    (xoá vs sửa → giữ bản sửa, như quy tắc gộp chung).
+ */
+export function repairTeaching(
+  students: readonly Student[],
+  sessions: readonly TeachSession[],
+  payments: readonly TeachPayment[],
+  known: readonly Student[] = [],
+): TeachingRepair | null {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const order = payments.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const owner = new Map<string, string>(); // sessionId → paymentId thắng
+  const dropped: TeachPayment[] = [];
+  for (const p of order) {
+    const ids = p.sessionIds.filter((id) => byId.has(id));
+    if (ids.some((id) => owner.has(id))) dropped.push(p);
+    else for (const id of ids) owner.set(id, p.id);
+  }
+  let changed = dropped.length > 0;
+  const nextSessions = sessions.map((s) => {
+    const want = owner.get(s.id);
+    if (want === s.paymentId) return s;
+    changed = true;
+    if (want) return { ...s, paymentId: want };
+    const { paymentId: _drop, ...rest } = s;
+    void _drop;
+    return rest;
+  });
+  const droppedIds = new Set(dropped.map((p) => p.id));
+  const nextPayments = dropped.length ? payments.filter((p) => !droppedIds.has(p.id)) : payments.slice();
+
+  const have = new Set(students.map((x) => x.id));
+  const restored: Student[] = [];
+  const need = [...nextSessions.map((s) => s.studentId), ...nextPayments.map((p) => p.studentId)];
+  for (const id of need) {
+    if (have.has(id)) continue;
+    const st = known.find((x) => x.id === id);
+    if (!st) continue;
+    have.add(id);
+    restored.push(st);
+  }
+  if (!changed && !restored.length) return null;
+  return { students: [...students, ...restored], teachSessions: nextSessions, teachPayments: nextPayments, dropped, restored };
 }
 
 /** Gom các buổi đã thu theo lần thu (mới nhất trước), kèm danh sách buổi để hiển thị lịch sử. */

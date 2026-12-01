@@ -63,7 +63,7 @@ export function summaryOf(s: AppState, m: MonthId): MonthSummary {
       bufferTarget: s.settings.bufferTarget ?? undefined,
       bufferPct: s.settings.bufferPct,
       cutOrder: s.settings.cutOrder,
-      extraIncome: teachingIncomeOfMonth(s.teachSessions, m),
+      extraIncome: teachingIncomeOfMonth(s.teachSessions, m, s.students),
     }),
   );
 }

@@ -277,6 +277,32 @@ describe('migrate', () => {
       expect(ids(b.teachSessions).sort()).toEqual(ids(a.teachSessions).sort());
     });
 
+    it('tháng mà khoản thu theo buổi đã được đánh dấu "đã nhận" → buổi tháng đó thành "Đã thu" (lần thu cũ), không thu lại được', () => {
+      const raw = v4() as Record<string, unknown>;
+      raw.balance = 2_000_000;
+      raw.status = {
+        '2026-10:a10:0': { state: 'done', amount: 640000, at: '2026-10-30' }, // nhận đủ 4 buổi dự kiến dù mới ghi 2
+        '2026-12:bo12:0': { state: 'done', amount: 1600000 },
+      };
+      const s = migrate(raw);
+      const by = Object.fromEntries(s.teachSessions.map((t) => [t.id, t.paymentId]));
+      expect(by).toEqual({ 'ts:l1:0': 'tp:2026-10:a10', 'ts:l1:1': 'tp:2026-10:a10', 'ts:l2:0': undefined, 'ts:l3:0': undefined, 'ts:l5:0': undefined });
+      expect(s.teachPayments).toEqual([
+        { id: 'tp:2026-10:a10', studentId: 'st:day them 1:160000', date: '2026-10-30', amount: 640000, sessionIds: ['ts:l1:0', 'ts:l1:1'], entryId: '', legacyOccIds: ['2026-10:a10:0'] },
+      ]);
+      expect(s.balance).toBe(2_000_000); // tiền đã có trong số dư, không cộng thêm
+      expect(s.status).toEqual(raw.status); // giữ nguyên lịch sử đánh dấu
+      expect(migrate(structuredClone(s))).toEqual(s);
+    });
+
+    it('log rác (null, ngày hỏng) không làm hỏng migrate; ngày hỏng giữ lại trong sổ buổi, không sinh buổi dạy', () => {
+      const raw = v4();
+      (raw.sessions as unknown[]).push(null, log('bad', 'a10', '2026-10', '2026-13-40'));
+      const s = migrate(raw);
+      expect(s.teachSessions.some((t) => t.id.startsWith('ts:bad'))).toBe(false);
+      expect(s.sessions.map((l) => l.id)).toEqual(['l4', 'bad']);
+    });
+
     it('dữ liệu v4 chưa có mảng Đi dạy và không có khoản thu theo buổi: thêm mảng rỗng, không đổi gì khác', () => {
       const raw = { schemaVersion: 4, months: { '2026-12': { id: '2026-12', groups: GROUPS, items: [] } }, sessions: [] };
       const s = migrate(raw);

@@ -8,6 +8,7 @@ import {
   monthStats,
   paymentsWithSessions,
   planCollect,
+  repairTeaching,
   revertPayment,
   sortSessions,
   teachingIncomeOfMonth,
@@ -104,5 +105,55 @@ describe('thu tiền', () => {
     const out = changeRate(sessions, 'an', 180 * K);
     expect(out.map((s) => [s.id, s.rate / K])).toEqual([['a1', 180], ['a2', 180], ['b1', 200], ['a3', 160]]);
     expect(changeRate(sessions, 'an', 160 * K)).toBe(sessions);
+  });
+});
+
+describe('repairTeaching (chuẩn hoá sau khi gộp hai máy)', () => {
+  const an = makeStudent('an', 'An', 160 * K, '2026-12-01');
+  const ss = (id: string, paymentId?: string): TeachSession => ({ ...makeTeachSession(id, an, '2026-12-01'), ...(paymentId ? { paymentId } : {}) });
+  const pay = (id: string, date: string, sessionIds: string[]) => ({ id, studentId: 'an', date, amount: sessionIds.length * 160 * K, sessionIds, entryId: `e-${id}` });
+
+  it('không có gì sai → null', () => {
+    expect(repairTeaching([an], [ss('t1', 'p1'), ss('t2')], [pay('p1', '2026-12-02', ['t1'])])).toBeNull();
+  });
+
+  it('hai lần thu cùng một buổi → lần thu sớm hơn thắng, kết quả không phụ thuộc buổi đang trỏ về đâu', () => {
+    const ps = [pay('p2', '2026-12-03', ['t1']), pay('p1', '2026-12-02', ['t1'])];
+    for (const cur of ['p1', 'p2']) {
+      const r = repairTeaching([an], [ss('t1', cur)], ps)!;
+      expect(r.teachPayments.map((p) => p.id)).toEqual(['p1']);
+      expect(r.dropped.map((p) => p.id)).toEqual(['p2']);
+      expect(r.teachSessions[0].paymentId).toBe('p1');
+    }
+  });
+
+  it('cùng ngày → id nhỏ hơn thắng; lần thu thua bị hoàn trọn (buổi riêng của nó về chưa thu)', () => {
+    const r = repairTeaching([an], [ss('t1', 'b'), ss('t2', 'b'), ss('t3', 'a')], [pay('b', '2026-12-02', ['t1', 't2']), pay('a', '2026-12-02', ['t2', 't3'])])!;
+    expect(r.dropped.map((p) => p.id)).toEqual(['b']);
+    expect(Object.fromEntries(r.teachSessions.map((t) => [t.id, t.paymentId]))).toEqual({ t1: undefined, t2: 'a', t3: 'a' });
+    expect('paymentId' in r.teachSessions[0]).toBe(false);
+  });
+
+  it('buổi trỏ tới lần thu không tồn tại → về chưa thu', () => {
+    const r = repairTeaching([an], [ss('t1', 'ghost')], [])!;
+    expect(r.teachSessions[0].paymentId).toBeUndefined();
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('học sinh bị xoá nhưng còn buổi trỏ tới → khôi phục từ bản đã biết; không tìm được thì để nguyên', () => {
+    const r = repairTeaching([], [ss('t1')], [], [an])!;
+    expect(r.students).toEqual([an]);
+    expect(r.restored).toEqual([an]);
+    expect(repairTeaching([], [ss('t1')], [], [])).toBeNull();
+  });
+});
+
+describe('teachingIncomeOfMonth lọc học sinh còn hồ sơ', () => {
+  it('buổi của học sinh không còn hồ sơ không được cộng vào thu kế hoạch', () => {
+    const an = makeStudent('an', 'An', 160 * K, '2026-12-01');
+    const ghost = { ...an, id: 'ghost' };
+    const xs = [makeTeachSession('t1', an, '2026-12-01'), makeTeachSession('t2', ghost, '2026-12-02')];
+    expect(teachingIncomeOfMonth(xs, '2026-12')).toBe(320 * K);
+    expect(teachingIncomeOfMonth(xs, '2026-12', [an])).toBe(160 * K);
   });
 });

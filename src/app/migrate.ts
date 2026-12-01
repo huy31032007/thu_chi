@@ -3,7 +3,7 @@
 
 import type { DateOverrides, SplitRow, StatusMap } from '../core/cashflow';
 import { DEFAULT_CUT_ORDER } from '../core/engine';
-import type { ISODate, MonthId } from '../core/dates';
+import { isValidISO, type ISODate, type MonthId } from '../core/dates';
 import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
@@ -115,6 +115,7 @@ export function guessWallet(account: string | undefined, autopay: boolean): Wall
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const objs = <T>(x: unknown): T[] => (Array.isArray(x) ? (x.filter(isObj) as T[]) : []);
 const num = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : d);
 
 function migrateItem(raw: Record<string, unknown>): PlanItem {
@@ -305,21 +306,69 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
     months[k] = removed.length || groups !== m.groups ? { ...m, items: kept, groups } : m;
   }
 
+  // Lần phát sinh "đã nhận" của khoản thu theo buổi (bản cũ): tiền tháng đó ĐÃ vào số dư.
+  // Buổi của tháng đó phải thành "Đã thu" (lần thu cũ), không thì người dùng thu lại lần nữa → đếm đôi tiền.
+  const statusIn = isObj(r.status) ? (r.status as StatusMap) : {};
+  const doneOcc = new Map<string, { ids: string[]; amount: number; at?: ISODate }>(); // `${monthId}:${itemId}` → …
+  for (const [occId, st] of Object.entries(statusIn)) {
+    if (!isObj(st) || st.state !== 'done') continue;
+    const parts = occId.split(':');
+    if (parts.length < 3) continue;
+    const key = parts.slice(0, -1).join(':');
+    if (!itemStudent.get(parts.slice(1, -1).join(':'))) continue;
+    const g = doneOcc.get(key) ?? { ids: [], amount: 0 };
+    g.ids.push(occId);
+    if (typeof st.amount === 'number' && Number.isFinite(st.amount)) g.amount += Math.round(st.amount);
+    if (typeof st.at === 'string' && isValidISO(st.at) && (!g.at || st.at > g.at)) g.at = st.at;
+    doneOcc.set(key, g);
+  }
+
   // Buổi đã ghi → TeachSession; log của khoản thu bị gỡ khỏi sổ buổi.
   const earliest = new Map<string, ISODate>();
   const made: TeachSession[] = [];
+  const legacyPay = new Map<string, { studentId: string; sessionIds: string[]; rates: number; lastDate: ISODate }>();
   const keptLogs: SessionLog[] = [];
   for (const log of logsIn) {
-    if (!itemStudent.has(log.itemId)) {
+    if (!isObj(log) || !itemStudent.has(log.itemId)) {
       keptLogs.push(log);
       continue;
     }
     const st = itemStudent.get(log.itemId);
     if (!st) continue;
     const n = Number.isInteger(log.count) && log.count > 0 ? log.count : 0;
-    for (let i = 0; i < n; i++) made.push({ id: `ts:${log.id}:${i}`, studentId: st.id, date: log.date, rate: st.rate });
-    if (n > 0 && (!earliest.get(st.id) || log.date < earliest.get(st.id)!)) earliest.set(st.id, log.date);
+    if (n === 0) continue;
+    if (typeof log.date !== 'string' || !isValidISO(log.date)) {
+      keptLogs.push(log); // ngày hỏng: không tạo buổi (sẽ làm hỏng tính theo tháng) nhưng không vứt dữ liệu
+      continue;
+    }
+    const key = `${log.monthId}:${log.itemId}`;
+    const paid = doneOcc.has(key);
+    for (let i = 0; i < n; i++) {
+      const id = `ts:${log.id}:${i}`;
+      made.push({ id, studentId: st.id, date: log.date, rate: st.rate, ...(paid ? { paymentId: `tp:${key}` } : {}) });
+      if (paid) {
+        const p = legacyPay.get(key) ?? { studentId: st.id, sessionIds: [], rates: 0, lastDate: log.date };
+        p.sessionIds.push(id);
+        p.rates += st.rate;
+        if (log.date > p.lastDate) p.lastDate = log.date;
+        legacyPay.set(key, p);
+      }
+    }
+    if (!earliest.get(st.id) || log.date < earliest.get(st.id)!) earliest.set(st.id, log.date);
   }
+  const payments: TeachPayment[] = [...legacyPay].map(([key, p]) => {
+    const occ = doneOcc.get(key)!;
+    return {
+      id: `tp:${key}`,
+      studentId: p.studentId,
+      date: occ.at ?? p.lastDate,
+      // Số tiền thật đã nhận ở bản cũ (có thể khác Σ đơn giá nếu nhận theo số buổi dự kiến).
+      amount: occ.amount > 0 ? occ.amount : p.rates,
+      sessionIds: p.sessionIds,
+      entryId: '',
+      legacyOccIds: occ.ids.sort(),
+    };
+  });
   for (const [id, st] of students) {
     const d = earliest.get(id);
     if (d) students.set(id, { ...st, createdAt: d });
@@ -335,7 +384,7 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
     sessions: keptLogs,
     students: [...oldStudents, ...[...students.values()].filter((x) => !haveS.has(x.id))],
     teachSessions: [...oldSessions, ...made.filter((x) => !haveT.has(x.id))],
-    teachPayments: Array.isArray(r.teachPayments) ? r.teachPayments : [],
+    teachPayments: [...(Array.isArray(r.teachPayments) ? (r.teachPayments as TeachPayment[]) : []), ...payments],
     schemaVersion: 5,
   };
 }
@@ -359,13 +408,14 @@ export function migrate(raw: unknown): AppState {
     ...(r as Partial<AppState>),
     balance: num(r.balance, 0),
     bufferSaved: num(r.bufferSaved, 0),
-    ledger: Array.isArray(r.ledger) ? (r.ledger as LedgerEntry[]) : [],
+    // Phần tử rác (null, số…) trong mảng làm sập mọi phép tính sau đó → bỏ; phần tử hợp lệ giữ nguyên.
+    ledger: objs<LedgerEntry>(r.ledger),
     overrides: isObj(r.overrides) ? (r.overrides as DateOverrides) : {},
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
-    sessions: Array.isArray(r.sessions) ? (r.sessions as SessionLog[]) : [],
-    students: Array.isArray(r.students) ? (r.students as Student[]) : [],
-    teachSessions: Array.isArray(r.teachSessions) ? (r.teachSessions as TeachSession[]) : [],
-    teachPayments: Array.isArray(r.teachPayments) ? (r.teachPayments as TeachPayment[]) : [],
+    sessions: objs<SessionLog>(r.sessions),
+    students: objs<Student>(r.students),
+    teachSessions: objs<TeachSession>(r.teachSessions),
+    teachPayments: objs<TeachPayment>(r.teachPayments),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

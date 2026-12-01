@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks';
-import { ddmm, monthNum, monthOf, WEEKDAY_LONG, weekday, type ISODate } from '../core/dates';
+import type { ButtonHTMLAttributes } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { ddmm, isValidISO, longDate, monthNum, monthOf, WEEKDAY_LONG, weekday, type ISODate } from '../core/dates';
 import { fmtK } from '../core/money';
 import { MAX_NAME, MAX_NOTE, monthStats, paymentsWithSessions, unpaidOf } from '../core/teaching';
 import type { TeachSession } from '../core/types';
@@ -19,10 +20,27 @@ import { Check, haptic, IconChevron, IconPencil, IconPlus, IconTrash, Money, She
 
 const dayText = (d: ISODate) => `${ddmm(d)} · ${WEEKDAY_LONG[weekday(d)]}`;
 
+/**
+ * Ngày đã chọn, viết rõ kiểu Việt ("Thứ Năm, 3 tháng 12"): ô `type="date"` hiển thị theo
+ * vùng của máy (có thể là mm/dd/yyyy) nên luôn kèm dòng chữ này để khỏi nhầm ngày/tháng.
+ */
+function pickedDay(d: string, t: ISODate): string | null {
+  if (!isValidISO(d)) return null;
+  if (d === t) return 'hôm nay';
+  return longDate(d) + (d.slice(0, 4) !== t.slice(0, 4) ? ` năm ${d.slice(0, 4)}` : '');
+}
+
 function ratePreview(text: string): { text: string; err: boolean } {
   if (!text.trim()) return { text: '', err: false };
   const r = parseAmount(text);
   return r.ok ? { text: `${fmtK(r.amount)}/buổi`, err: false } : { text: r.message, err: true };
+}
+
+/** Nút nhận focus khi vừa hiện (hộp xác nhận thay chỗ nút vừa bấm → focus không rơi về <body>). */
+function FocusButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return <button ref={ref} {...props} />;
 }
 
 // ───────────── Thêm học sinh ─────────────
@@ -99,6 +117,8 @@ interface Props {
   s: AppState;
   t: ISODate;
   studentId: string;
+  /** Ngày điền sẵn cho "Thêm buổi" (mở từ tháng khác ở tab Đi dạy); mặc định hôm nay. */
+  date?: ISODate;
   onClose: () => void;
   /** Đã thu xong → mở bảng chia tiền. */
   onCollected: (splitId: string) => void;
@@ -130,7 +150,7 @@ function SessionLine({ ss, on, onToggle, onEdit, onDelete, editing }: { ss: Teac
   );
 }
 
-function SessionEditor({ ss, onDone }: { ss: TeachSession; onDone: () => void }) {
+function SessionEditor({ ss, t, onDone }: { ss: TeachSession; t: ISODate; onDone: () => void }) {
   const [date, setDate] = useState<string>(ss.date);
   const [note, setNote] = useState(ss.note ?? '');
   const [err, setErr] = useState<string | null>(null);
@@ -147,6 +167,7 @@ function SessionEditor({ ss, onDone }: { ss: TeachSession; onDone: () => void })
       <label class="teach-lbl">
         Ngày dạy
         <input class="field" type="date" value={date} aria-invalid={!!err} onInput={(e) => { setDate(e.currentTarget.value); setErr(null); }} />
+        {pickedDay(date, t) && <span class="teach-day">{pickedDay(date, t)}</span>}
       </label>
       <label class="teach-lbl">
         Ghi chú
@@ -165,14 +186,14 @@ function SessionEditor({ ss, onDone }: { ss: TeachSession; onDone: () => void })
   );
 }
 
-export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
+export function StudentSheet({ s, t, studentId, date: initialDate, onClose, onCollected }: Props) {
   const st = s.students.find((x) => x.id === studentId);
   const [editProfile, setEditProfile] = useState(false);
   const [name, setName] = useState(st?.name ?? '');
   const [rateText, setRateText] = useState(st ? toInput(st.rate) : '');
   const [profErr, setProfErr] = useState<{ field: string; message: string } | null>(null);
 
-  const [date, setDate] = useState<string>(t);
+  const [date, setDate] = useState<string>(initialDate ?? t);
   const [note, setNote] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
 
@@ -191,7 +212,7 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
   const chosen = unpaid.filter((x) => !off.has(x.id));
   const chosenTotal = chosen.reduce((a, x) => a + x.rate, 0);
   const history = paymentsWithSessions(s.teachPayments, sessions, st.id);
-  const m = monthOf(t);
+  const m = monthOf(initialDate ?? t);
   const ms = monthStats(sessions, st.id, m);
   const ratePv = ratePreview(rateText);
 
@@ -299,7 +320,7 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
             Ngày dạy
             <input class="field" type="date" value={date} aria-invalid={!!addErr} onInput={(e) => { setDate(e.currentTarget.value); setAddErr(null); }} />
           </label>
-          <label class="teach-lbl grow">
+          <label class="teach-lbl">
             Ghi chú (tuỳ chọn)
             <input class="field" type="text" maxLength={MAX_NOTE} autocomplete="off" placeholder="vd dạy bù" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
           </label>
@@ -310,7 +331,7 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
           </p>
         )}
         <button class="btn" type="submit" disabled={st.archived}>
-          <IconPlus /> Thêm buổi
+          <IconPlus /> {pickedDay(date, t) ? `Thêm buổi ${pickedDay(date, t)}` : 'Thêm buổi'}
         </button>
         {st.archived && <p class="group-f" style={{ padding: 0 }}>Học sinh đang ẩn. Hiện lại để thêm buổi.</p>}
       </form>
@@ -344,7 +365,7 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
                     deleteTeachSession(x.id);
                   }}
                 />
-                {editing === x.id && <SessionEditor ss={x} onDone={() => setEditing(null)} />}
+                {editing === x.id && <SessionEditor ss={x} t={t} onDone={() => setEditing(null)} />}
               </div>
             ))}
           </div>
@@ -392,9 +413,9 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
                         <div class="teach-confirm">
                           <p>Hoàn lại lần thu {fmtK(p.amount)}? Số dư giảm tương ứng và các buổi này về Chưa thu.</p>
                           <div class="teach-edit-btns">
-                            <button class="btn gray" data-autofocus onClick={() => setConfirmRevert(null)}>
+                            <FocusButton class="btn gray" onClick={() => setConfirmRevert(null)}>
                               Giữ nguyên
-                            </button>
+                            </FocusButton>
                             <button
                               class="btn danger"
                               onClick={() => {
@@ -436,9 +457,9 @@ export function StudentSheet({ s, t, studentId, onClose, onCollected }: Props) {
               {unpaid.length > 0 ? ` và ${unpaid.length} buổi chưa thu` : ''}? Có thể hoàn tác trong 5 giây.
             </p>
             <div class="teach-edit-btns">
-              <button class="btn gray" data-autofocus onClick={() => setConfirmDel(false)}>
+              <FocusButton class="btn gray" onClick={() => setConfirmDel(false)}>
                 Giữ lại
-              </button>
+              </FocusButton>
               <button
                 class="btn danger"
                 onClick={() => {

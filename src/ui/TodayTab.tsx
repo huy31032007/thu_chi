@@ -4,7 +4,7 @@ import { fmtK, speakVnd, toK } from '../core/money';
 import { effectiveItems, teachingOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { QuickPlus } from './TeachTab';
+import { QuickPlus, stableRows } from './TeachTab';
 import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
 
 interface Props {
@@ -56,7 +56,7 @@ export function TodayTab(p: Props) {
   );
 
   const teach = teachingOf(s, m);
-  const teachRows = teach.rows.filter((r) => !r.student.archived);
+  const teachRows = stableRows(teach.rows.filter((r) => !r.student.archived));
   const teachBlock = (
     teachRows.length > 0 && (
         <section class="group" aria-labelledby="teach-h">

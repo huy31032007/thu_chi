@@ -25,7 +25,7 @@ type SheetState =
   | { kind: 'settings'; link?: LinkPayload | null }
   | { kind: 'split'; occId: string }
   | { kind: 'item'; month: MonthId; id: string }
-  | { kind: 'student'; id: string }
+  | { kind: 'student'; id: string; date?: ISODate }
   | { kind: 'addStudent' }
   | { kind: 'paste' }
   | { kind: 'quick' }
@@ -115,6 +115,7 @@ export function App() {
             s={s}
             t={t}
             studentId={sheet.id}
+            date={sheet.date}
             onClose={close}
             onCollected={(splitId) => setSheet({ kind: 'split', occId: splitId })}
           />
@@ -217,7 +218,7 @@ export function App() {
           t={t}
           month={teachMonth}
           onMonth={setTeachMonth}
-          onOpen={(id) => setSheet({ kind: 'student', id })}
+          onOpen={(id, date) => setSheet({ kind: 'student', id, date })}
           onAdd={() => setSheet({ kind: 'addStudent' })}
         />
       )}
@@ -258,7 +259,7 @@ export function App() {
       </nav>
 
       {toast && (!sheet || sheet.kind === 'student') && (
-        <div class={'toast' + (sheet ? ' top' : '')} role="status">
+        <div class={'toast' + (sheet ? ' in-sheet' : '')} role="status">
           <span>{toast.text}</span>
           {toast.token !== undefined && (
             <button

@@ -112,6 +112,9 @@ describe('worker handler', () => {
     expect((await conflict.json()).current.version).toBe(2);
     expect((await f(url, { method: 'PUT', headers: auth, body: '{"baseVersion":2,"iv":"<x>","data":"y"}' })).status).toBe(400);
     expect((await f(`${ORIGIN}/health`)).status).toBe(200);
+    const big = JSON.stringify({ baseVersion: 2, iv: 'AAAA', data: 'A'.repeat(1_600_000) });
+    expect((await f(url, { method: 'PUT', headers: auth, body: big })).status).toBe(413);
+    expect((await f(url, { method: 'PUT', headers: { ...auth, 'Content-Length': '99999999' }, body: '{}' })).status).toBe(413);
     expect((await f(url, { method: 'OPTIONS' })).headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
   it('máy chủ chỉ thấy dữ liệu đã mã hoá', async () => {
@@ -314,6 +317,241 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
       const by = Object.fromEntries(d.get().teachSessions.map((t) => [t.id, t.paymentId]));
       expect(by).toEqual({ t0: 'pay-pc', 't-new': undefined });
     }
+  });
+
+  it('hai máy cùng +160k bằng hai thao tác KHÁC nhau (cùng đơn giá) → số dư +320k, không mất lần nào', async () => {
+    const { pc, phone } = await withStudent();
+    const binh = makeStudent('st-binh', 'Bình', 160_000, '2026-12-02');
+    pc.set((s) => ({ ...s, students: [...s.students, binh], teachSessions: [...s.teachSessions, makeTeachSession('t1', binh, '2026-12-02')] }));
+    await settle(pc, phone);
+    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-pc', '2026-12-05'));
+    phone.set((s) => collect(s, 'st-binh', ['t1'], 'pay-ph', '2026-12-05'));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().balance).toBe(1_000_000 + 320_000);
+      expect(d.get().teachPayments).toHaveLength(2);
+    }
+    expect(deepEqual(pc.get(), phone.get())).toBe(true);
+  });
+
+  it('hai máy cùng chi nhanh 45k (hai bút toán khác nhau) → trừ đủ 90k', async () => {
+    const { pc, phone } = await setup();
+    const cafe = (id: string) => (s: AppState): AppState => ({
+      ...s,
+      balance: s.balance - 45_000,
+      ledger: [...s.ledger, { kind: 'expense', id, date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45k' }],
+    });
+    pc.set(cafe('c-pc'));
+    phone.set(cafe('c-ph'));
+    await pc.engine.syncNow();
+    await phone.engine.syncNow();
+    await pc.engine.syncNow();
+    for (const d of [pc, phone]) expect(d.get().balance).toBe(1_000_000 - 90_000);
+  });
+
+  it('hai máy cùng đánh dấu MỘT khoản đã trả → chỉ trừ một lần', async () => {
+    const { pc, phone } = await setup();
+    const occ = '2026-12:claude:0';
+    const pay = (s: AppState): AppState => ({ ...s, status: { ...s.status, [occ]: { state: 'done', amount: 600_000, at: '2026-12-01' } }, balance: s.balance - 600_000 });
+    pc.set(pay);
+    phone.set((s) => ({ ...pay(s), ledger: [{ kind: 'expense', id: 'x', date: '2026-12-01', monthId: '2026-12', amount: 5_000, label: 'gửi xe', sourceText: 'gửi xe 5' }], balance: pay(s).balance - 5_000 }));
+    await pc.engine.syncNow();
+    await phone.engine.syncNow();
+    await pc.engine.syncNow();
+    for (const d of [pc, phone]) expect(d.get().balance).toBe(1_000_000 - 600_000 - 5_000);
+  });
+
+  it('lần ghi tới máy chủ nhưng mất phản hồi, rồi máy ghi thêm → không cộng đôi', async () => {
+    const { store, pc, phone } = await setup();
+    const deps = (pc.engine as unknown as { deps: { fetch: typeof fetch } }).deps;
+    const real = deps.fetch;
+    // Máy chủ nhận PUT nhưng mạng rớt trước khi phản hồi về máy.
+    deps.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      if (init?.method === 'PUT') throw new TypeError('mất mạng');
+      return res;
+    }) as typeof fetch;
+    pc.set((s) => ({ ...s, balance: s.balance + 1_600_000, ledger: [{ kind: 'income', id: 'luong', date: '2026-12-01', monthId: '2026-12', amount: 1_600_000, label: 'thưởng' }] }));
+    await pc.engine.syncNow();
+    expect(pc.engine.getStatus().kind).toBe('offline');
+    expect([...store.rows.values()][0].version).toBe(2); // đã lên máy chủ
+    deps.fetch = real;
+    pc.set((s) => ({ ...s, balance: s.balance - 45_000, ledger: [...s.ledger, { kind: 'expense', id: 'cafe', date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45' }] }));
+    await pc.engine.syncNow();
+    await phone.engine.syncNow();
+    for (const d of [pc, phone]) expect(d.get().balance).toBe(1_000_000 + 1_600_000 - 45_000);
+  });
+
+  it('tắt app ngay sau khi ghi lên máy chủ → mở lại không cộng đôi; phiên bản đã được lưu ngay', async () => {
+    const { store, pc } = await setup();
+    const saved: (SyncConfig | null)[] = [];
+    const deps = (pc.engine as unknown as { deps: { save: (c: SyncConfig | null) => Promise<void>; now?: () => Date } }).deps;
+    const realSave = deps.save;
+    deps.save = async (c) => {
+      saved.push(c ? structuredClone(c) : null);
+      await realSave(c);
+    };
+    // Bước cuối vòng đồng bộ hỏng (mô phỏng app bị tắt ngay sau khi PUT xong).
+    deps.now = () => {
+      throw new Error('app bị tắt');
+    };
+    pc.set((s) => ({ ...s, balance: s.balance + 500_000, ledger: [{ kind: 'income', id: 'i1', date: '2026-12-01', monthId: '2026-12', amount: 500_000, label: 'thưởng' }] }));
+    await pc.engine.syncNow();
+    delete deps.now;
+    expect(saved.map((c) => c?.version)).toEqual([2]); // đã lưu ngay sau PUT
+    // Mô phỏng: lần lưu đó chưa kịp xuống đĩa → mở lại với cấu hình cũ (version 1, gốc cũ).
+    const old = { ...saved[0]!, version: 1, base: { ...pc.get(), balance: 1_000_000, ledger: [] } };
+    deps.save = realSave;
+    (pc.engine as unknown as { cfg: SyncConfig }).cfg = old;
+    pc.set((s) => ({ ...s, balance: s.balance - 45_000, ledger: [...s.ledger, { kind: 'expense', id: 'c', date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45' }] }));
+    await pc.engine.syncNow();
+    expect(pc.get().balance).toBe(1_000_000 + 500_000 - 45_000);
+    expect([...store.rows.values()][0].version).toBe(3);
+  });
+
+  it('người dùng sửa dữ liệu đúng lúc đang giải mã bản máy chủ → không bị ghi đè mất', async () => {
+    const { pc, phone } = await setup();
+    phone.set((s) => ({ ...s, settings: { ...s.settings, floor: 123_000 } }));
+    await phone.engine.syncNow();
+    const deps = (pc.engine as unknown as { deps: { migrate: (raw: unknown) => AppState } }).deps;
+    const realMigrate = deps.migrate;
+    let fired = false;
+    deps.migrate = (raw) => {
+      // Lần gọi đầu nằm trong bước giải mã (sau await): mô phỏng người dùng vừa ghi một khoản chi.
+      if (!fired) {
+        fired = true;
+        pc.set((s) => ({ ...s, balance: s.balance - 45_000, ledger: [...s.ledger, { kind: 'expense', id: 'cafe', date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45' }] }));
+      }
+      return realMigrate(raw);
+    };
+    await pc.engine.syncNow();
+    deps.migrate = realMigrate;
+    expect(pc.get().ledger.map((e) => e.id)).toEqual(['cafe']);
+    expect(pc.get().balance).toBe(955_000);
+    expect(pc.get().settings.floor).toBe(123_000);
+  });
+
+  it('hai máy cùng chuyển quỹ dự phòng 100k (hai lần khác nhau) → quỹ +200k', async () => {
+    const { pc, phone } = await setup();
+    const tr = (id: string) => (s: AppState): AppState => ({
+      ...s,
+      balance: s.balance - 100_000,
+      bufferSaved: s.bufferSaved + 100_000,
+      ledger: [...s.ledger, { kind: 'transfer', id, date: '2026-12-01', monthId: '2026-12', target: 'buffer', amount: 100_000 }],
+    });
+    pc.set(tr('b-pc'));
+    phone.set(tr('b-ph'));
+    await pc.engine.syncNow();
+    await phone.engine.syncNow();
+    await pc.engine.syncNow();
+    for (const d of [pc, phone]) {
+      expect(d.get().bufferSaved).toBe(200_000);
+      expect(d.get().balance).toBe(800_000);
+    }
+  });
+
+  it('Đi dạy: hai máy cùng thu MỘT buổi lúc offline → giữ một lần thu, gỡ lần thu kia (bút toán, bảng chia, số dư)', async () => {
+    const { pc, phone } = await withStudent();
+    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-a', '2026-12-05'));
+    // Điện thoại thu cùng buổi, có bảng chia và đã chuyển 50k vào quỹ từ bảng chia đó.
+    phone.set((s) => {
+      const x = collect(s, 'st-an', ['t0'], 'pay-b', '2026-12-06');
+      const occId = 'extra:e-pay-b';
+      return {
+        ...x,
+        balance: x.balance - 50_000,
+        bufferSaved: x.bufferSaved + 50_000,
+        ledger: [...x.ledger, { kind: 'transfer', id: `split:${occId}:buffer`, date: '2026-12-06', monthId: '2026-12', target: 'buffer', amount: 50_000 }],
+        splits: { [occId]: { inflowOccId: occId, monthId: '2026-12', label: 'Đi dạy', received: 160_000, rows: [], done: ['buffer'], waiting: null, createdAt: '2026-12-06', extraEntryId: 'e-pay-b' } },
+      };
+    });
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      const x = d.get();
+      expect(x.teachPayments.map((p) => p.id)).toEqual(['pay-a']); // thu sớm hơn thắng
+      expect(x.teachSessions.find((t) => t.id === 't0')?.paymentId).toBe('pay-a');
+      expect(x.ledger.map((e) => e.id)).toEqual(['e-pay-a']);
+      expect(x.splits).toEqual({});
+      expect(x.balance).toBe(1_160_000);
+      expect(x.bufferSaved).toBe(0);
+    }
+    expect(deepEqual(pc.get(), phone.get())).toBe(true);
+  });
+
+  it('Đi dạy: hai lần thu nhiều buổi chồng một buổi → lần thu thua bị hoàn trọn, buổi riêng của nó về "chưa thu"', async () => {
+    const { st, pc, phone } = await withStudent();
+    pc.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t1', st, '2026-12-02'), makeTeachSession('t2', st, '2026-12-03')] }));
+    await settle(pc, phone);
+    pc.set((s) => collect(s, 'st-an', ['t1', 't2'], 'pay-b', '2026-12-05'));
+    phone.set((s) => collect(s, 'st-an', ['t0', 't1'], 'pay-a', '2026-12-05'));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      const x = d.get();
+      expect(x.teachPayments.map((p) => p.id)).toEqual(['pay-a']);
+      expect(Object.fromEntries(x.teachSessions.map((t) => [t.id, t.paymentId]))).toEqual({ t0: 'pay-a', t1: 'pay-a', t2: undefined });
+      expect(x.balance).toBe(1_000_000 + 320_000);
+      expect(x.ledger.map((e) => e.id)).toEqual(['e-pay-a']);
+    }
+    expect(deepEqual(pc.get(), phone.get())).toBe(true);
+  });
+
+  it('Đi dạy: máy này xoá học sinh, máy kia ghi buổi cho học sinh đó → giữ học sinh và buổi', async () => {
+    const { st, pc, phone } = await withStudent();
+    pc.set((s) => ({ ...s, students: [], teachSessions: [] }));
+    phone.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-new', st, '2026-12-07')] }));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().students.map((x) => x.id)).toEqual(['st-an']);
+      expect(d.get().teachSessions.map((x) => x.id)).toEqual(['t-new']);
+    }
+  });
+
+  it('mergeStates: đặt số dư lần đầu ở một máy + chi nhanh ở máy kia → giữ cả hai', () => {
+    const base = { ...emptyState() };
+    const local = { ...base, balance: 5_000_000, balanceSetAt: '2026-12-01' };
+    const remote: AppState = { ...base, balance: -45_000, ledger: [{ kind: 'expense', id: 'c', date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45' }] };
+    expect(mergeStates(base, local, remote).balance).toBe(4_955_000);
+  });
+
+  it('mergeStates: xoá khoản đã đánh dấu ở một máy, máy kia đánh dấu khoản khác → số dư nhất quán', () => {
+    const it2 = item('net', 'net 200', 200_000);
+    const base: AppState = {
+      ...emptyState(),
+      balance: 400_000,
+      months: { '2026-12': { id: '2026-12', items: [item('claude', 'claude 600', 600_000), it2] } },
+      status: { '2026-12:claude:0': { state: 'done', amount: 600_000 } },
+    };
+    // Máy này xoá khoản claude (đã trả) — số dư không đổi; máy kia trả net 200k.
+    const local: AppState = { ...base, months: { '2026-12': { id: '2026-12', items: [it2] } } };
+    const remote: AppState = { ...base, balance: 200_000, status: { ...base.status, '2026-12:net:0': { state: 'done', amount: 200_000 } } };
+    expect(mergeStates(base, local, remote).balance).toBe(200_000);
+  });
+
+  it('gốc đồng bộ lưu từ bản app cũ (schema 4) được nâng cấp trước khi gộp → thao tác xoá không bị hồi sinh', async () => {
+    const v4raw = {
+      schemaVersion: 4,
+      months: {
+        '2026-12': {
+          id: '2026-12',
+          items: [{ ...item('day', 'dạy An 160x4', 640_000), section: 'income', label: 'Dạy An', unitAmount: 160_000, quantity: 4, groupId: 'thu-giao-duc', bySession: true }],
+        },
+      },
+      sessions: [{ id: 'l1', itemId: 'day', monthId: '2026-12', date: '2026-12-01', count: 1 }],
+    };
+    const store = memoryStore();
+    const pc = device(store, migrate(structuredClone(v4raw)));
+    const p1 = await pc.engine.probe(ORIGIN, PASS);
+    await pc.engine.enable(ORIGIN, p1.keys, null, 'upload');
+    (pc.engine as unknown as { cfg: SyncConfig }).cfg.base = structuredClone(v4raw) as unknown as AppState; // gốc lưu trước khi nâng cấp
+    const phone = device(store, emptyState());
+    const p2 = await phone.engine.probe(ORIGIN, PASS);
+    await phone.engine.enable(ORIGIN, p2.keys, p2.remote, 'download');
+    const st = phone.get().students[0];
+    phone.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-new', st, '2026-12-02')] }));
+    await phone.engine.syncNow();
+    pc.set((s) => ({ ...s, teachSessions: s.teachSessions.filter((t) => t.id !== 'ts:l1:0') }));
+    await pc.engine.syncNow();
+    expect(pc.get().teachSessions.map((t) => t.id)).toEqual(['t-new']);
   });
 
   it('mergeStates khi chưa có gốc → dùng bản máy chủ', () => {

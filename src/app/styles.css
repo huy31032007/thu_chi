@@ -16,7 +16,7 @@
   --fill: rgba(51, 65, 85, 0.06);
   --fill-2: rgba(51, 65, 85, 0.1);
   --seg-thumb: #ffffff;
-  --gold: #c9684a; /* số tiền: đất nung đậm, đủ tương phản trên giấy */
+  --gold: #ad5538; /* chữ/số tiền đất nung: ≥4,5:1 trên giấy và thẻ trắng (WCAG AA) */
   --green: #10b981;
   --green-ink: #047857;
   --red: #d6453b;
@@ -217,6 +217,8 @@ input[inputmode='numeric'] {
 }
 .text-btn {
   min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
   padding: 0 4px;
   color: var(--tint);
   font-size: 1.0625rem;
@@ -617,9 +619,9 @@ button.row:active,
 }
 .strip .act {
   display: inline-flex;
-  min-height: 32px;
+  min-height: 44px; /* vùng chạm 44px, bù lề âm để giữ nhịp dòng */
   align-items: center;
-  margin-top: 2px;
+  margin: -4px 0 -8px;
   color: var(--tint);
   font-weight: 600;
   font-size: 0.9375rem;
@@ -1029,7 +1031,7 @@ textarea.field {
   flex-wrap: wrap;
 }
 .chip {
-  min-height: 34px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--sheet-surface);
@@ -1275,7 +1277,7 @@ h1[tabindex='-1']:focus {
     color 0.18s var(--ease);
 }
 .tab[aria-current='page'] {
-  color: var(--accent-press);
+  color: var(--gold);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.75));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.75),
@@ -1408,13 +1410,13 @@ h1[tabindex='-1']:focus {
   transform: rotate(90deg);
 }
 .folder-act {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex: none;
   display: grid;
   place-items: center;
   border-radius: var(--r-sm);
-  color: var(--label-3);
+  color: var(--label-2);
   transition:
     background 0.16s var(--ease),
     color 0.16s var(--ease);
@@ -1451,6 +1453,7 @@ h1[tabindex='-1']:focus {
 }
 .inline-field {
   width: 100%;
+  min-height: 44px;
   border: 0;
   outline: 0;
   background: transparent;
@@ -1516,7 +1519,8 @@ h1[tabindex='-1']:focus {
   font-weight: 650;
 }
 .screen {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 110px);
+  /* Đủ chỗ cho tab bar nổi + toast Hoàn tác: cuộn hết danh sách thì dòng cuối không bị toast che. */
+  padding-bottom: calc(env(safe-area-inset-bottom) + 148px);
 }
 
 /* ───── Ô thêm khoản: tên | số tiền | + ───── */
@@ -1716,7 +1720,7 @@ h1[tabindex='-1']:focus {
   background: var(--surface);
   padding: 0 10px;
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: 1rem; /* ≥16px: iOS không tự phóng to */
   color: var(--label);
 }
 .plan-tools .chip {
@@ -1730,7 +1734,7 @@ h1[tabindex='-1']:focus {
 .plan-tools .chip[aria-pressed='true'] {
   background: var(--accent-soft);
   border-color: var(--accent-press);
-  color: var(--accent-press);
+  color: var(--gold);
 }
 .chip-n {
   font-size: 0.75rem;
@@ -1873,6 +1877,22 @@ h1[tabindex='-1']:focus {
   align-items: center;
   gap: 8px;
 }
+.teach-head-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.text-btn.red {
+  color: var(--red-ink);
+  align-self: flex-start;
+}
+.teach-day {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--label);
+}
+.teach-away {
+  margin: 0 0 8px;
+}
 .teach-rate {
   font-size: 1.0625rem;
   font-weight: 600;
@@ -1889,11 +1909,16 @@ h1[tabindex='-1']:focus {
 }
 .teach-add-fields {
   display: flex;
+  flex-wrap: wrap; /* máy hẹp: ô ngày và ô ghi chú xuống hai dòng thay vì bóp ô ghi chú */
   gap: 10px;
   align-items: flex-end;
 }
-.teach-add-fields .grow {
-  flex: 1;
+.teach-add-fields > .teach-lbl {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.teach-add-fields .field {
+  width: 100%;
   min-width: 0;
 }
 .teach-lbl {
@@ -1922,7 +1947,7 @@ h1[tabindex='-1']:focus {
   flex: none;
   display: grid;
   place-items: center;
-  color: var(--label-3);
+  color: var(--label-2);
   border-radius: 12px;
 }
 .mini-act:active {
@@ -1985,12 +2010,18 @@ h1[tabindex='-1']:focus {
   -webkit-backdrop-filter: blur(14px);
   border-top: 0.5px solid var(--sep);
 }
-.toast.top {
-  bottom: auto;
-  top: calc(env(safe-area-inset-top) + 12px);
+/* Toast khi đang mở sheet học sinh: nằm dưới, trên thanh "Đã thu" — không che tiêu đề và nút Đóng. */
+.toast.in-sheet {
+  bottom: calc(env(safe-area-inset-bottom) + 84px);
 }
 @media (max-width: 380px) {
   .teach-total {
     font-size: 2.5rem;
+  }
+}
+/* Máy hẹp (iPhone SE 1, 320px): bỏ năm ở tiêu đề tháng để thanh trên không tràn ngang. */
+@media (max-width: 359px) {
+  .navbar h1 .l2 {
+    display: none;
   }
 }

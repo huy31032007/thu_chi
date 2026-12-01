@@ -121,3 +121,16 @@ describe('parseNote — dán nguyên ghi chú gốc', () => {
     expect(by('expense')[5].sourceText).toBe('xăng 130×4');
   });
 });
+
+describe('evalExpr — số quá lớn bị từ chối (không để Infinity/số thực khổng lồ lọt vào dữ liệu)', () => {
+  it('ném lỗi thay vì trả Infinity hoặc số ≥ 2^53', () => {
+    expect(() => evalExpr('9'.repeat(400))).toThrow(/quá lớn/);
+    expect(() => evalExpr('99999999999999999999')).toThrow(/quá lớn/);
+    expect(() => evalExpr('9999999999999tr x 2')).toThrow(/quá lớn/);
+    expect(evalExpr('9000000tr').amount).toBe(9_000_000_000_000);
+  });
+  it('parseLine báo lỗi đọc được, không ném ra ngoài', () => {
+    const r = parseLine('cafe ' + '9'.repeat(30));
+    expect(r.ok).toBe(false);
+  });
+});

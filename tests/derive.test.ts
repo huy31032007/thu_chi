@@ -12,6 +12,7 @@ const ts = (id: string, date: string, extra: Partial<TeachSession> = {}): TeachS
 const stateOf = (teachSessions: TeachSession[]): AppState => ({
   ...emptyState(),
   months: { '2026-12': { id: '2026-12', items: [salary, rent] } },
+  students: [{ id: 'st', name: 'An', rate: 160 * K, createdAt: '2026-11-01' }],
   teachSessions,
 });
 
@@ -22,6 +23,11 @@ describe('summaryOf cộng thu nhập đi dạy', () => {
     expect(m.income).toBe(5000 * K + 320 * K);
     expect(m.surplus).toBe(3000 * K + 320 * K);
     expect(summaryOf(s, '2026-11').income).toBe(160 * K); // tháng 11 chỉ có thu đi dạy
+  });
+
+  it('buổi của học sinh không còn hồ sơ (vd bị xoá ở máy kia) không được cộng', () => {
+    const s = stateOf([ts('a', '2026-12-02'), ts('o', '2026-12-03', { studentId: 'ghost' })]);
+    expect(summaryOf(s, '2026-12').income).toBe(5000 * K + 160 * K);
   });
 
   it('không có buổi dạy thì tổng thu như cũ', () => {

@@ -12,7 +12,7 @@ import { applyPayment, changeRate, makePayment, makeStudent, makeTeachSession, n
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
 import type { LedgerEntry, PlanGroup, PlanItem, Section, TeachSession, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
-import { emptyState, migrate, type AppState, type Settings, type SplitSnapshot } from './migrate';
+import { emptyState, migrate, NewerSchemaError, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
 
 export type { AppState, Settings, SplitSnapshot } from './migrate';
@@ -59,9 +59,14 @@ export function getState(): AppState {
   return state;
 }
 
+/** Khoá IndexedDB giữ bản dữ liệu không đọc được (vd do bản app mới hơn ghi, app cũ còn trong bộ nhớ đệm). */
+export const UNREADABLE_KEY = 'state-unreadable';
+
 function emit() {
   listeners.forEach((l) => l());
   clearTimeout(saveTimer);
+  // Dữ liệu do bản app MỚI HƠN ghi: không ghi đè (tải lại trang để cập nhật app là đọc được lại).
+  if (loadError instanceof NewerSchemaError) return;
   saveTimer = setTimeout(() => void saveRaw(state), 120);
 }
 
@@ -99,12 +104,19 @@ export function onCommit(cb: (e: CommitEvent) => void): () => void {
   return () => void commitListeners.delete(cb);
 }
 
+let loadError: Error | null = null;
+/** Lỗi khi nạp dữ liệu đã lưu (null = nạp bình thường). Có lỗi thì KHÔNG bật đồng bộ (tránh đẩy dữ liệu rỗng đè máy chủ). */
+export const loadFailure = () => loadError;
+
 export async function initStore(): Promise<void> {
   const raw = await loadRaw();
   try {
     state = migrate(raw);
     if (raw && (raw as { schemaVersion?: number }).schemaVersion !== state.schemaVersion) void saveRaw(state);
-  } catch {
+  } catch (e) {
+    // Không đọc được: giữ nguyên bản gốc ở khoá riêng TRƯỚC khi lần lưu tiếp theo ghi đè dữ liệu trống lên.
+    loadError = e instanceof Error ? e : new Error(String(e));
+    await saveRaw(raw, UNREADABLE_KEY);
     state = emptyState();
   }
   loaded = true;
@@ -580,7 +592,15 @@ export function revertTeachPayment(paymentId: string): boolean {
   const who = state.students.find((x) => x.id === pay.studentId)?.name ?? '';
   commit(`Đã hoàn lại lần thu ${who}.`.replace('  ', ' '), (s) => {
     // dropSplit chỉ gỡ khi còn bảng chia; luôn gỡ bút toán để số dư đúng.
-    const dropped = removeEntries(dropSplit(s, `extra:${pay.entryId}`), (e) => e.id === pay.entryId);
+    let dropped = pay.entryId ? removeEntries(dropSplit(s, `extra:${pay.entryId}`), (e) => e.id === pay.entryId) : s;
+    // Lần thu chuyển từ bản cũ: tiền vào qua "đã nhận" của khoản thu theo buổi → bỏ đánh dấu đó (như toggleOccurrence).
+    for (const occId of pay.legacyOccIds ?? []) {
+      const cur = dropped.status[occId];
+      if (!cur) continue;
+      const status = { ...dropped.status };
+      delete status[occId];
+      dropped = dropSplit({ ...dropped, status, balance: dropped.balance - (cur.state === 'done' ? (cur.amount ?? 0) : 0) }, occId);
+    }
     return {
       ...dropped,
       teachSessions: revertPayment(s.teachSessions, paymentId) as TeachSession[],
@@ -684,12 +704,29 @@ export function monthClose(m: MonthId, t: ISODate) {
     bufferSaved: s.bufferSaved,
     bufferPct: s.settings.bufferPct,
     maxTransferable: Math.max(0, v.sts.safe),
+    otherIncome: legacyTeachIncome(s, m),
   });
+}
+
+/**
+ * Tiền dạy đã nhận ở bản cũ (đánh dấu "đã nhận" khoản thu theo buổi) trong tháng m. Khoản đó đã bị migration v5
+ * gỡ khỏi kế hoạch nên không còn trong lần phát sinh của tháng; không cộng thì "Thu thực tế" khi chốt tháng thiếu.
+ */
+function legacyTeachIncome(s: AppState, m: MonthId): number {
+  let sum = 0;
+  for (const p of s.teachPayments) {
+    for (const occId of p.legacyOccIds ?? []) {
+      const st = s.status[occId];
+      if (occId.startsWith(`${m}:`) && st?.state === 'done') sum += st.amount ?? 0;
+    }
+  }
+  return sum;
 }
 
 export function applyMonthClose(m: MonthId, t: ISODate, choice: 'split' | 'carry') {
   const c = monthClose(m, t);
   commit(choice === 'split' ? 'Đã chốt tháng và chia phần dư.' : 'Đã chốt tháng, giữ phần dư.', (st) => {
+    if (st.closedMonths[m]) return st; // đã chốt (vd bấm hai lần) → không chuyển tiền lần nữa
     let next = st;
     if (choice === 'split') {
       if (c.suggestion.buffer > 0)
@@ -716,6 +753,7 @@ export function updateSettings(patch: Partial<Settings>) {
 }
 
 export function replaceState(next: AppState) {
+  loadError = null; // người dùng chủ động khôi phục → lưu bình thường lại
   commit('Đã khôi phục dữ liệu.', () => next);
 }
 

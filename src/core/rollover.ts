@@ -16,6 +16,8 @@ export interface MonthCloseInput {
   bufferPct: number;
   /** Tối đa có thể chuyển đi mà không làm hụt các khoản sắp tới (vd max(0, tiêu được hôm nay)). */
   maxTransferable: number;
+  /** Tiền đã vào trong tháng nhưng không nằm trong `occurrences`/`ledger` (vd lần thu dạy chuyển từ bản cũ). */
+  otherIncome?: number;
 }
 
 export interface MonthClose {
@@ -38,7 +40,7 @@ export interface MonthClose {
 
 export function closeMonth(inp: MonthCloseInput): MonthClose {
   const m = inp.monthId;
-  let actualIncome = 0;
+  let actualIncome = Math.max(0, Math.round(inp.otherIncome ?? 0));
   let actualFixed = 0;
   let pendingIn = 0;
   let pendingOut = 0;

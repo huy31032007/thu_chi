@@ -74,6 +74,8 @@ export async function handle(req: Request, env: HandlerEnv): Promise<Response> {
   }
 
   if (req.method === 'PUT') {
+    // Từ chối sớm theo Content-Length (không đọc cả khối lớn vào bộ nhớ); vẫn kiểm lại sau khi đọc.
+    if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BODY) return json({ error: 'too_large' }, 413);
     const raw = await req.text();
     if (raw.length > MAX_BODY) return json({ error: 'too_large' }, 413);
     let body: { baseVersion?: unknown; iv?: unknown; data?: unknown };

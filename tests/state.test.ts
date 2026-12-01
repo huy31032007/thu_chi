@@ -81,7 +81,9 @@ describe('xoá khoản / thư mục kéo theo buổi đã ghi; hoàn tác khôi 
 import {
   addStudent,
   addTeachSession,
+  applyMonthClose,
   collectTeaching,
+  monthClose,
   deleteStudent,
   deleteTeachSession,
   revertTeachPayment,
@@ -186,6 +188,61 @@ describe('Đi dạy', () => {
     expect(deleteStudent(id)).toBe(false);
     expect(updateStudent(id, { archived: true })).toEqual({ ok: true });
     expect(getState().students[0].archived).toBe(true);
+  });
+
+  it('hoàn lại lần thu chuyển từ bản cũ (tiền vào qua "đã nhận"): bỏ đánh dấu đó, số dư giảm đúng số đã nhận', () => {
+    const st = { id: 'st:an:160000', name: 'An', rate: 160 * K, createdAt: '2026-10-01' };
+    const occ = '2026-10:a10:0';
+    const legacy: AppState = {
+      ...emptyState(),
+      balance: 2_000 * K,
+      students: [st],
+      teachSessions: [{ id: 'ts:l1:0', studentId: st.id, date: '2026-10-05', rate: 160 * K, paymentId: 'tp:2026-10:a10' }],
+      teachPayments: [{ id: 'tp:2026-10:a10', studentId: st.id, date: '2026-10-30', amount: 640 * K, sessionIds: ['ts:l1:0'], entryId: '', legacyOccIds: [occ] }],
+      status: { [occ]: { state: 'done', amount: 640 * K }, 'x:y:0': { state: 'done', amount: 1 } },
+      splits: { [occ]: { inflowOccId: occ, monthId: '2026-10', label: 'Dạy', received: 640 * K, rows: [], done: [], waiting: null, createdAt: '2026-10-30' } },
+    };
+    applyRemoteState(legacy);
+    expect(revertTeachPayment('tp:2026-10:a10')).toBe(true);
+    const s = getState();
+    expect(s.balance).toBe(1_360 * K);
+    expect(Object.keys(s.status)).toEqual(['x:y:0']);
+    expect(s.splits).toEqual({});
+    expect(s.teachSessions[0].paymentId).toBeUndefined();
+    expect(s.teachPayments).toEqual([]);
+    expect(undo(lastToken)).toBe(true);
+    expect(getState()).toBe(legacy);
+  });
+
+  it('chốt tháng: tiền dạy đã thu tính một lần vào Thu thực tế (theo ngày thu); Thu kế hoạch tính theo ngày dạy', () => {
+    const id = setup(0);
+    addTeachSession(id, T, '2026-11-28'); // dạy tháng 11, thu tháng 12
+    addTeachSession(id, T, '2026-12-02');
+    addTeachSession(id, T, '2026-12-03'); // chưa thu
+    const ss = getState().teachSessions;
+    collectTeaching(id, [ss[0].id, ss[1].id], T);
+    const dec = monthClose('2026-12', T);
+    expect(dec.actualIncome).toBe(320 * K);
+    expect(dec.plannedIncome).toBe(320 * K); // 2 buổi dạy trong tháng 12 (đã thu hay chưa)
+    expect(monthClose('2026-11', T).actualIncome).toBe(0);
+    expect(monthClose('2026-11', T).plannedIncome).toBe(160 * K);
+  });
+
+  it('chốt tháng: lần thu dạy chuyển từ bản cũ vẫn vào Thu thực tế; chốt hai lần không chuyển tiền hai lần', () => {
+    const occ = '2026-12:a:0';
+    applyRemoteState({
+      ...emptyState(),
+      balance: 5_000 * K,
+      students: [{ id: 'st', name: 'An', rate: 160 * K, createdAt: '2026-12-01' }],
+      teachSessions: [{ id: 'ts', studentId: 'st', date: '2026-12-02', rate: 160 * K, paymentId: 'tp' }],
+      teachPayments: [{ id: 'tp', studentId: 'st', date: '2026-12-05', amount: 640 * K, sessionIds: ['ts'], entryId: '', legacyOccIds: [occ] }],
+      status: { [occ]: { state: 'done', amount: 640 * K } },
+    });
+    expect(monthClose('2026-12', T).actualIncome).toBe(640 * K);
+    applyMonthClose('2026-12', T, 'split');
+    const once = getState();
+    applyMonthClose('2026-12', T, 'split');
+    expect(getState()).toBe(once);
   });
 
   it('đổi đơn giá: buổi chưa thu đổi theo, buổi đã thu giữ nguyên; xoá học sinh chưa thu tiền', () => {

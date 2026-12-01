@@ -185,6 +185,12 @@ export function evalExpr(src: string, bareUnit = 1000): ExprResult {
   }
   if (st.length !== 1) throw new ExprError('Biểu thức không hợp lệ');
   const amount = Math.round(asMoney(st[0], bareUnit).n);
+  // Số quá lớn (Infinity thành null khi lưu JSON/đồng bộ, số thực ≥ 2^53 mất chính xác) → từ chối, không để lọt vào dữ liệu.
+  const checked = (n: number) => {
+    if (!Number.isSafeInteger(n)) throw new ExprError('Số tiền quá lớn');
+    return n;
+  };
+  checked(amount);
 
   // Dạng "A × B" với 2 số: tách đơn giá và số lần.
   if (rpn.length === 3 && rpn[0].t === 'num' && rpn[1].t === 'num' && rpn[2].t === 'op' && rpn[2].op === '*') {
@@ -192,7 +198,7 @@ export function evalExpr(src: string, bareUnit = 1000): ExprResult {
     let b = rpn[1].v;
     if (a.kind !== 'money' && b.kind === 'money') [a, b] = [b, a];
     if (b.kind !== 'money') {
-      const unitAmount = Math.round(asMoney(a, bareUnit).n);
+      const unitAmount = checked(Math.round(asMoney(a, bareUnit).n));
       return { amount, unitAmount, quantity: b.n, isProduct: true };
     }
   }

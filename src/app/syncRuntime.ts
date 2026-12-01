@@ -1,7 +1,7 @@
 // Gắn bộ đồng bộ vào app thật: IndexedDB, fetch, và các thời điểm tự đồng bộ.
 import { useEffect, useState } from 'preact/hooks';
 import { migrate } from './migrate';
-import { applyRemoteState, getState, onChange } from './state';
+import { applyRemoteState, getState, loadFailure, onChange } from './state';
 import { loadRaw, saveRaw } from './storage';
 import { decodeLink, SyncEngine, type LinkPayload, type SyncConfig, type SyncStatus } from './sync';
 
@@ -27,6 +27,11 @@ export const syncReady = new Promise<void>((r) => (markReady = r));
 /** Đồng bộ khi mở app, sau khi sửa (chờ 1,5 giây), khi quay lại app, khi có mạng lại, và mỗi phút. */
 export async function startSync(): Promise<void> {
   if (started) return;
+  // Không đọc được dữ liệu máy này (đang dùng dữ liệu trống): đồng bộ lúc này sẽ coi như "đã xoá hết" và đẩy lên máy chủ.
+  if (loadFailure()) {
+    markReady();
+    return;
+  }
   started = true;
   await sync.init();
   markReady();

@@ -1,7 +1,9 @@
 // Đồng bộ mã hoá đầu-cuối với backend Cloudflare (worker/). Offline-first:
 // app luôn ghi vào máy trước; có mạng thì kéo bản trên máy chủ, gộp ba chiều, rồi đẩy lên.
 
+import { balanceEffect } from '../core/ledger';
 import { deepEqual, merge3 } from '../core/merge3';
+import { repairTeaching } from '../core/teaching';
 import { deriveKeys, fromHex, open, seal, sha256Hex, type SyncKeys } from './crypto';
 import { NewerSchemaError, type AppState } from './migrate';
 
@@ -43,10 +45,73 @@ export interface SyncDeps {
   iterations?: number;
 }
 
-/** Gộp ba chiều dữ liệu app: số dư & quỹ cộng dồn thay đổi của cả hai máy. */
+/**
+ * Phần số dư / quỹ dự phòng do các thao tác có id tạo ra: bút toán sổ phát sinh (theo id) và các lần
+ * đánh dấu đã nhận/đã trả (theo id lần phát sinh). Mọi thao tác trong state.ts giữ `balance − ops.balance`
+ * không đổi; chỉ đặt số dư lần đầu, xoá/đổi nhóm khoản đã đánh dấu, sửa tay quỹ… làm phần dư này đổi.
+ */
+export function moneyFromOps(s: AppState): { balance: number; buffer: number } {
+  let balance = 0;
+  let buffer = 0;
+  for (const e of s.ledger) {
+    balance += balanceEffect(e);
+    if (e.kind === 'transfer' && e.target === 'buffer') buffer += e.amount;
+  }
+  const section = new Map<string, string>();
+  for (const m of Object.values(s.months)) for (const it of m?.items ?? []) section.set(it.id, it.section);
+  for (const [occId, st] of Object.entries(s.status)) {
+    if (st?.state !== 'done' || typeof st.amount !== 'number' || !Number.isFinite(st.amount)) continue;
+    const parts = occId.split(':'); // `${monthId}:${itemId}:${index}`
+    const sec = parts.length >= 3 ? section.get(parts.slice(1, -1).join(':')) : undefined;
+    if (sec === 'income') balance += st.amount;
+    else if (sec === 'expense') balance -= st.amount;
+  }
+  return { balance, buffer };
+}
+
+/** Gộp ba chiều một con số: bên nào không đổi lấy bên kia; cả hai đổi → cộng dồn hoặc lấy bản máy này. */
+function merge3Num(b: number, l: number, r: number, additive: boolean): number {
+  if (l === r) return l;
+  if (l === b) return r;
+  if (r === b) return l;
+  return additive ? b + (l - b) + (r - b) : l;
+}
+
+/**
+ * Gộp ba chiều dữ liệu app.
+ *
+ * Số dư và quỹ dự phòng KHÔNG gộp kiểu cộng dồn con số (dễ mất hoặc đếm đôi: hai máy cùng +160k bằng hai
+ * thao tác khác nhau → chỉ còn +160k; lần ghi đã tới máy chủ nhưng mất phản hồi → bị cộng lại lần nữa).
+ * Thay vào đó: gộp các thao tác theo id (bút toán, đánh dấu đã nhận/trả — trùng id thì chỉ tính một lần),
+ * rồi tính lại số dư = phần dư ngoài thao tác (gộp ba chiều, cộng dồn) + ảnh hưởng của các thao tác đã gộp.
+ * Sau đó chuẩn hoá Đi dạy (mỗi buổi chỉ thuộc một lần thu, khôi phục học sinh còn dữ liệu trỏ tới).
+ */
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;
-  return merge3(base, local, remote, { additive: ['balance', 'bufferSaved'], prefer: 'local' });
+  let merged = merge3(base, local, remote, { prefer: 'local' });
+
+  const fix = repairTeaching(merged.students, merged.teachSessions, merged.teachPayments, [...local.students, ...remote.students, ...base.students]);
+  if (fix) {
+    const occIds = new Set(fix.dropped.map((p) => `extra:${p.entryId}`));
+    const entryIds = new Set(fix.dropped.map((p) => p.entryId));
+    const splits = { ...merged.splits };
+    for (const id of occIds) delete splits[id];
+    merged = {
+      ...merged,
+      students: fix.students,
+      teachSessions: fix.teachSessions,
+      teachPayments: fix.teachPayments,
+      splits,
+      // Như "Hoàn lại lần thu": gỡ bút toán tiền vào và các lần chuyển quỹ/chứng khoán của bảng chia.
+      ledger: merged.ledger.filter((e) => !entryIds.has(e.id) && ![...occIds].some((o) => e.id.startsWith(`split:${o}:`))),
+    };
+  }
+
+  const [ob, ol, or, om] = [base, local, remote, merged].map(moneyFromOps);
+  const restBalance = merge3Num(base.balance - ob.balance, local.balance - ol.balance, remote.balance - or.balance, true);
+  // Quỹ đã có chỉ đổi ngoài thao tác khi người dùng gõ tay con số → hai máy cùng gõ thì lấy bản máy này.
+  const restBuffer = merge3Num(base.bufferSaved - ob.buffer, local.bufferSaved - ol.buffer, remote.bufferSaved - or.buffer, false);
+  return { ...merged, balance: restBalance + om.balance, bufferSaved: restBuffer + om.buffer };
 }
 
 export interface LinkPayload {
@@ -249,10 +314,14 @@ export class SyncEngine {
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
         const remote = await this.getRemote(cfg.endpoint, cfg);
+        const remoteState = remote && remote.version !== cfg.version ? await this.decrypt(remote, cfg) : null;
+        // Đọc dữ liệu máy SAU khi giải mã xong; đọc → gộp → áp dụng chạy liền (đồng bộ), không chen được
+        // thao tác nào của người dùng vào giữa → không ghi đè mất thao tác vừa làm.
         let local = this.deps.getState();
-        if (remote && remote.version !== cfg.version) {
-          const remoteState = await this.decrypt(remote, cfg);
-          const merged = this.deps.migrate(mergeStates(cfg.base, local, remoteState));
+        if (remote && remoteState) {
+          // Gốc lưu từ bản app cũ hơn (vd trước khi lên schema 5) → nâng cấp như hai bên kia rồi mới gộp.
+          const base = cfg.base ? this.deps.migrate(cfg.base) : null;
+          const merged = this.deps.migrate(mergeStates(base, local, remoteState));
           if (!deepEqual(merged, local)) this.deps.apply(merged);
           cfg.base = remoteState;
           cfg.version = remote.version;
@@ -263,6 +332,9 @@ export class SyncEngine {
         if (!r.ok) continue; // máy khác vừa ghi → kéo về gộp lại
         cfg.version = r.version;
         cfg.base = local;
+        // Lưu ngay phiên bản + gốc vừa ghi: thu hẹp khoảng "đã lên máy chủ nhưng máy chưa nhớ" (tắt app giữa chừng).
+        // Dù khoảng đó vẫn xảy ra (mất phản hồi), gộp lại cũng không đếm đôi: thao tác gộp theo id.
+        await this.deps.save(cfg);
         break;
       }
       cfg.lastSyncAt = (this.deps.now?.() ?? new Date()).toISOString();

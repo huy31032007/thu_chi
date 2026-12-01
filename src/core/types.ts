@@ -161,6 +161,11 @@ export interface TeachPayment {
   readonly date: ISODate;
   readonly amount: number;
   readonly sessionIds: readonly string[];
-  /** id bút toán `income` trong sổ phát sinh (bảng chia tiền có id `extra:<entryId>`). */
+  /** id bút toán `income` trong sổ phát sinh (bảng chia tiền có id `extra:<entryId>`). Rỗng với lần thu cũ (xem `legacyOccIds`). */
   readonly entryId: string;
+  /**
+   * Lần thu chuyển từ bản cũ (schema ≤ 4): tiền đã vào số dư qua việc đánh dấu "đã nhận" các lần phát sinh này
+   * của khoản thu theo buổi, không có bút toán riêng. Hoàn lại = bỏ đánh dấu các lần phát sinh đó.
+   */
+  readonly legacyOccIds?: readonly string[];
 }
