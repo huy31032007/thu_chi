@@ -1978,7 +1978,7 @@ h1[tabindex='-1']:focus {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: 0 -16px calc(-1 * (env(safe-area-inset-bottom) + 20px));
+  margin: 0 -16px;
   padding: 10px 16px calc(env(safe-area-inset-bottom) + 14px);
   background: color-mix(in srgb, var(--sheet-bg) 90%, transparent);
   backdrop-filter: blur(14px);
