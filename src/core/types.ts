@@ -45,6 +45,20 @@ export interface PlanItem {
   readonly dateIsGuess: boolean;
   /** Thư mục chứa khoản này (Thu/Chi). Không có hoặc không khớp → thư mục đầu tiên của nhóm. */
   readonly groupId?: string;
+  /** Khoản tính theo buổi: tiền = đơn giá × max(số buổi dự kiến, số buổi thực tế). */
+  readonly bySession?: boolean;
+  /** CHỈ để hiển thị: số buổi thực tế trong tháng (suy ra từ sổ buổi, không lưu). */
+  readonly sessionsDone?: number;
+}
+
+/** Một lần dạy/học đã diễn ra; mỗi lần ghi làm tiền của khoản theo buổi tăng lên. */
+export interface SessionLog {
+  readonly id: string;
+  readonly itemId: string;
+  readonly monthId: MonthId;
+  readonly date: ISODate;
+  /** Số buổi trong lần ghi này (thường 1). */
+  readonly count: number;
 }
 
 /** Thư mục do người dùng tạo bên dưới Thu hoặc Chi, vd "Các khoản thu cố định". */

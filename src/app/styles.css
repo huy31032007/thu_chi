@@ -1657,3 +1657,95 @@ h1[tabindex='-1']:focus {
   font-weight: 800;
   letter-spacing: -0.005em;
 }
+
+/* ───── Buổi dạy/học: nút − / +1 ───── */
+.sess-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-right: 2px;
+}
+.sess-btn {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--label-2);
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  transition:
+    transform 0.16s var(--ease),
+    background 0.16s var(--ease);
+}
+.sess-btn.plus {
+  background: var(--accent-soft);
+  color: var(--accent-press);
+}
+.sess-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.stepper output {
+  min-width: 2.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* ───── Tìm / lọc / sắp xếp trong Kế hoạch ───── */
+.plan-tools {
+  margin: 0 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-tools-row {
+  display: flex;
+  gap: 8px;
+}
+.plan-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0 14px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--label);
+}
+.plan-search::placeholder {
+  color: var(--label-3);
+}
+.plan-sort select {
+  height: 44px;
+  max-width: 9.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--label);
+}
+.plan-tools .chip {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-tools .chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-press);
+  color: var(--accent-press);
+}
+.chip-n {
+  font-size: 0.75rem;
+  color: var(--label-2);
+}

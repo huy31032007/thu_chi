@@ -61,3 +61,10 @@ export function classify(label: string, section: Section): Classification {
   }
   return base;
 }
+
+const EDU_WORDS = ['hoc phi', 'day them', 'gia su', 'hoc them', 'khoa hoc', 'giao duc', 'lop hoc'];
+
+/** Nhãn thuộc nhóm giáo dục (dạy hoặc học)? So khớp không dấu, theo từ. */
+export function isEducationLabel(label: string): boolean {
+  return has(label, EDU_WORDS);
+}

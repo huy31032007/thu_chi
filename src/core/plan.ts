@@ -1,4 +1,4 @@
-import { classify } from './classify';
+import { classify, isEducationLabel } from './classify';
 import type { NoteItem } from './parser/note';
 import type { PlanGroup, PlanItem } from './types';
 
@@ -50,15 +50,32 @@ export function copyPlan(items: PlanItem[], idGen: () => string = newId): PlanIt
 
 // ───────────── Thư mục Thu / Chi ─────────────
 
+export const GROUP_INCOME_EDU = 'thu-giao-duc';
+export const GROUP_EXPENSE_EDU = 'chi-giao-duc';
 export const GROUP_INCOME_FIXED = 'thu-co-dinh';
 export const GROUP_EXPENSE_FIXED = 'chi-co-dinh';
 export const GROUP_EXPENSE_EXTRA = 'chi-them';
 
 export const DEFAULT_GROUPS: readonly PlanGroup[] = [
+  { id: GROUP_INCOME_EDU, section: 'income', name: 'Giáo dục (dạy học)' },
   { id: GROUP_INCOME_FIXED, section: 'income', name: 'Các khoản thu cố định' },
+  { id: GROUP_EXPENSE_EDU, section: 'expense', name: 'Giáo dục (đi học)' },
   { id: GROUP_EXPENSE_FIXED, section: 'expense', name: 'Các khoản chi cố định' },
   { id: GROUP_EXPENSE_EXTRA, section: 'expense', name: 'Các khoản chi tiêu thêm' },
 ];
+
+export const isEduGroup = (id: string) => id === GROUP_INCOME_EDU || id === GROUP_EXPENSE_EDU;
+
+/** Thêm thư mục Giáo dục (nếu thiếu) lên đầu mỗi nhóm Thu/Chi. Giữ nguyên thư mục và thứ tự của người dùng. */
+export function withEducationGroups(groups: readonly PlanGroup[]): PlanGroup[] {
+  const out = [...groups];
+  for (const def of DEFAULT_GROUPS.filter((g) => isEduGroup(g.id))) {
+    if (out.some((g) => g.id === def.id)) continue;
+    const first = out.findIndex((g) => g.section === def.section);
+    out.splice(first < 0 ? out.length : first, 0, { ...def });
+  }
+  return out;
+}
 
 /** Thư mục của tháng; tháng chưa có thì dùng bộ mặc định. */
 export function groupsOrDefault(groups: readonly PlanGroup[] | undefined): PlanGroup[] {
@@ -89,8 +106,16 @@ export function toGrouped(it: PlanItem): PlanItem {
       dateIsGuess: false,
     };
   }
-  if (it.groupId) return it;
-  return { ...it, groupId: it.section === 'income' ? GROUP_INCOME_FIXED : GROUP_EXPENSE_FIXED };
+  if (it.groupId) return autoSession(it);
+  const edu = isEducationLabel(it.label);
+  const gid = it.section === 'income' ? (edu ? GROUP_INCOME_EDU : GROUP_INCOME_FIXED) : edu ? GROUP_EXPENSE_EDU : GROUP_EXPENSE_FIXED;
+  return autoSession({ ...it, groupId: gid });
+}
+
+/** Khoản nằm trong thư mục Giáo dục và có nhiều buổi ("160x4") → tự tính theo buổi (chỉ khi chưa chọn). */
+export function autoSession(it: PlanItem): PlanItem {
+  if (it.bySession !== undefined || !it.groupId || !isEduGroup(it.groupId)) return it;
+  return Number.isInteger(it.quantity) && it.quantity > 1 ? { ...it, bySession: true } : it;
 }
 
 /** Viết lại dòng nguồn từ tên, số tiền mỗi lần và số lần, vd "xăng 130k×4". */

@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
-import { splitInflow, waitingText, type Occurrence } from '../core/cashflow';
+import { receivedAmountOf, splitInflow, waitingText, type Occurrence } from '../core/cashflow';
 import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
 import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
 import { evalExpr } from '../core/parser/expr';
 import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
-import { composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
+import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
+import { makeSession, MAX_SESSIONS_PER_ITEM, removeLatestSession, sessionsDoneMap } from '../core/sessions';
 import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, type AppState, type Settings, type SplitSnapshot } from './migrate';
@@ -216,6 +217,7 @@ export function addLine(
     item = { ...item, groupId };
     // Chi tiêu thêm: không bắt buộc, không có ngày cố định.
     if (groupId === GROUP_EXPENSE_EXTRA) item = { ...item, priority: 2, dateRule: day ? item.dateRule : { kind: 'none' }, dateIsGuess: false };
+    item = autoSession(item);
   } else if (section !== 'allocation') item = toGrouped(item);
   commit(`Đã thêm "${item.sourceText}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
   return { ok: true };
@@ -248,6 +250,7 @@ export function addItem(
   if (groupId) {
     item = { ...item, groupId };
     if (groupId === GROUP_EXPENSE_EXTRA) item = { ...item, priority: 2, dateRule: { kind: 'none' }, dateIsGuess: false };
+    item = autoSession(item);
   } else if (section !== 'allocation') item = toGrouped(item);
   commit(`Đã thêm "${item.label}".`, (st) => patchMonth(st, m, (items) => [...items, item]));
   return { ok: true };
@@ -301,7 +304,31 @@ export function setQuantity(m: MonthId, it: PlanItem, quantity: number) {
 }
 
 export function deleteItem(m: MonthId, it: PlanItem) {
-  commit(`Đã xoá dòng "${it.sourceText}".`, (st) => patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)));
+  commit(`Đã xoá dòng "${it.sourceText}".`, (st) => ({
+    ...patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)),
+    sessions: st.sessions.filter((l) => !(l.itemId === it.id && l.monthId === m)),
+  }));
+}
+
+/** Ngày ghi cho một buổi trong tháng m: hôm nay nếu cùng tháng, không thì mùng 1 của tháng đó. */
+function sessionDate(m: MonthId, t: ISODate): ISODate {
+  return monthOf(t) === m ? t : `${m}-01`;
+}
+
+/** Ghi thêm `count` buổi cho khoản theo buổi: tiền của khoản tự tăng theo. */
+export function addSession(itemId: string, label: string, m: MonthId, t: ISODate, count = 1): boolean {
+  const done = sessionsDoneMap(state.sessions, m)[itemId] ?? 0;
+  if (done + count > MAX_SESSIONS_PER_ITEM) return false;
+  const log = makeSession(newId(), itemId, m, sessionDate(m, t), count);
+  commit(`Đã ghi ${count} buổi ${label}.`, (st) => ({ ...st, sessions: [...st.sessions, log] }));
+  return true;
+}
+
+/** Bỏ 1 buổi gần nhất của khoản trong tháng. */
+export function removeSession(itemId: string, label: string, m: MonthId): boolean {
+  if (!(sessionsDoneMap(state.sessions, m)[itemId] > 0)) return false;
+  commit(`Đã bỏ 1 buổi ${label}.`, (st) => ({ ...st, sessions: removeLatestSession(st.sessions, itemId, m) }));
+  return true;
 }
 
 export function copyFromMonth(from: MonthId, to: MonthId) {
@@ -365,13 +392,15 @@ export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
     return false;
   }
   const verb = occ.section === 'income' ? 'đã nhận' : 'đã trả';
+  // Khoản thu theo buổi: nhận theo số buổi đã dạy (nếu có); sửa lại được trong bảng chia.
+  const paid = receivedAmountOf(occ);
   commit(`Đã đánh dấu ${occ.label} ${verb}.`, (st) => {
     const next: AppState = {
       ...st,
-      status: { ...st.status, [occ.id]: { state: 'done', amount: occ.amount, at: t } },
-      balance: st.balance + sign * occ.amount,
+      status: { ...st.status, [occ.id]: { state: 'done', amount: paid, at: t } },
+      balance: st.balance + sign * paid,
     };
-    return occ.section === 'income' ? buildSplit(next, occ, occ.amount, st.balance, t) : next;
+    return occ.section === 'income' ? buildSplit(next, occ, paid, st.balance, t) : next;
   });
   return occ.section === 'income';
 }

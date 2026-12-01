@@ -177,6 +177,7 @@ export function App() {
       {tab === 'plan' && (
         <PlanTab
           s={s}
+          t={t}
           month={planMonth}
           onMonth={setPlanMonth}
           onEdit={(id) => setSheet({ kind: 'item', month: planMonth, id })}

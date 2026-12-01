@@ -3,6 +3,7 @@ import { addDays, dayNum, ddmm, diffDays, longDate, type ISODate } from '../core
 import { fmtK, speakVnd, toK } from '../core/money';
 import { effectiveItems, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
+import { SessionControls, sessionSummary } from './SessionControls';
 import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
 
 interface Props {
@@ -85,6 +86,9 @@ export function TodayTab(p: Props) {
 
   const backupAge = s.settings.lastBackupAt ? diffDays(t, s.settings.lastBackupAt.slice(0, 10)) : null;
   const fund = v.fund;
+  const sessionItems = items.filter((i) => i.bySession);
+  const eduIn = sessionItems.filter((i) => i.section === 'income').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
+  const eduOut = sessionItems.filter((i) => i.section === 'expense').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
 
   return (
     <main class="screen" aria-labelledby="today-h">
@@ -239,6 +243,35 @@ export function TodayTab(p: Props) {
           })}
         </div>
       </section>
+
+
+      {sessionItems.length > 0 && (
+        <section class="group" aria-labelledby="edu-h">
+          <h2 class="group-h" id="edu-h">
+            <span>Giáo dục tháng này</span>
+            <span class="num">
+              {eduIn > 0 && <span class="green">+{fmtK(eduIn)}</span>}
+              {eduIn > 0 && eduOut > 0 && ' · '}
+              {eduOut > 0 && <span>−{fmtK(eduOut)}</span>}
+            </span>
+          </h2>
+          <div class="card">
+            {sessionItems.map((it) => (
+              <div class="row-wrap" key={it.id}>
+                <div class="row">
+                  <span class="grow">
+                    <span class="t">{it.label}</span>
+                    <span class="s">{sessionSummary(it, it.section === 'income')}</span>
+                  </span>
+                  <Money v={it.unitAmount * (it.sessionsDone ?? 0)} class={'amt' + (it.section === 'income' ? ' green' : '')} />
+                </div>
+                <SessionControls item={it} month={m} t={t} />
+              </div>
+            ))}
+          </div>
+          <p class="group-f">Mỗi buổi bạn bấm +1, tiền của khoản tự tăng. Thận trọng chỉ tính các buổi đã dạy.</p>
+        </section>
+      )}
 
       <section class="group" aria-labelledby="fund-h">
         <h2 class="group-h" id="fund-h">

@@ -1,14 +1,17 @@
 import { useRef, useState } from 'preact/hooks';
-import { addMonths, monthNum, monthTitle, type MonthId } from '../core/dates';
+import { addMonths, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
+import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { summaryOf } from '../app/derive';
+import { effectiveItems, summaryOf } from '../app/derive';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
 import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { SessionControls, sessionSummary } from './SessionControls';
 
 interface Props {
   s: AppState;
+  t: ISODate;
   month: MonthId;
   onMonth: (m: MonthId) => void;
   onEdit: (id: string) => void;
@@ -30,6 +33,7 @@ function Tags({ it }: { it: PlanItem }) {
 
 /** "130k × 4 lần" khi có nhiều lần. */
 function timesText(it: PlanItem, verb: string): string | undefined {
+  if (it.bySession) return sessionSummary(it, verb === 'nhận');
   if (it.quantity > 1 && Number.isInteger(it.quantity)) return `${fmtK(it.unitAmount)} × ${it.quantity} lần ${verb}`;
   return undefined;
 }
@@ -171,19 +175,26 @@ function GroupAdder({ month, group }: { month: MonthId; group: PlanGroup }) {
   );
 }
 
-export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) {
-  const items = s.months[month]?.items ?? [];
+export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Props) {
+  const raw = s.months[month]?.items ?? [];
+  // Có số buổi thực tế (khoản theo buổi: tiền tự nhảy theo buổi đã ghi).
+  const items = raw.length ? effectiveItems(s, month) : [];
   const groups = monthGroups(s, month);
   const prev = addMonths(month, -1);
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [view, setView] = useState<PlanViewOptions>(DEFAULT_VIEW);
+  const filtered = isFiltered(view);
+  const counts = tagCounts(items, groups, view.query);
+  let shownTotal = 0;
 
   const rem = items.find((i) => i.isRemainder);
   const cutTotal = sum.cuts.reduce((a, c) => a + c.amount, 0);
   const closed = s.closedMonths[month];
-  const itemsOf = (g: PlanGroup) => items.filter((i) => groupIdOf(i, groups) === g.id);
+  const itemsOf = (g: PlanGroup) => viewItems(items.filter((i) => groupIdOf(i, groups) === g.id), groups, view);
+  const allOf = (g: PlanGroup) => items.filter((i) => groupIdOf(i, groups) === g.id).length;
   const total = (xs: PlanItem[]) => xs.reduce((a, i) => a + i.amount, 0);
 
   const line = (it: PlanItem, right?: preact.ComponentChildren, sub?: string, deletable = false) => {
@@ -208,6 +219,7 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
     return (
       <div class="row-wrap item-row" key={it.id}>
         {row}
+        {it.bySession && <SessionControls item={it} month={month} t={t} />}
         <button class="row-del" aria-label={`Xoá ${it.label}`} onClick={() => deleteItem(month, it)}>
           <IconTrash />
         </button>
@@ -228,7 +240,9 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
         </h2>
         {gs.map((g) => {
           const xs = itemsOf(g);
-          const open = !collapsed[g.id];
+          shownTotal += xs.length;
+          if (filtered && xs.length === 0) return null;
+          const open = filtered || !collapsed[g.id];
           const bodyId = `folder-${g.id}`;
           return (
             <section class={'folder' + (open ? ' open' : '')} key={g.id} aria-label={g.name}>
@@ -240,7 +254,7 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
                   <span class="folder-body">
                     <span class="folder-name">{g.name}</span>
                     <span class="folder-meta">
-                      {xs.length} khoản · <NoteNum v={total(xs)} class="math" />k
+                      {filtered ? `${xs.length}/${allOf(g)}` : xs.length} khoản · <NoteNum v={total(xs)} class="math" />k
                     </span>
                   </span>
                   <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
@@ -254,15 +268,17 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
               {open && (
                 <div class="folder-list" id={bodyId}>
                   {xs.map((it) => line(it, undefined, timesText(it, verb), true))}
-                  <GroupAdder month={month} group={g} />
+                  {!filtered && <GroupAdder month={month} group={g} />}
                 </div>
               )}
             </section>
           );
         })}
-        <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
-          <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
-        </button>
+        {!filtered && (
+          <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
+            <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
+          </button>
+        )}
       </>
     );
   };
@@ -336,8 +352,51 @@ export function PlanTab({ s, month, onMonth, onEdit, onPaste, onClose }: Props) 
         </div>
       )}
 
+      {items.length > 0 && (
+        <div class="plan-tools" role="search">
+          <div class="plan-tools-row">
+            <input
+              type="search"
+              class="plan-search"
+              aria-label="Tìm khoản"
+              placeholder="Tìm khoản…"
+              autocomplete="off"
+              enterkeyhint="search"
+              value={view.query}
+              onInput={(e) => setView((v) => ({ ...v, query: e.currentTarget.value }))}
+            />
+            <label class="plan-sort">
+              <span class="sr-only">Sắp xếp</span>
+              <select aria-label="Sắp xếp" value={view.sort} onChange={(e) => setView((v) => ({ ...v, sort: e.currentTarget.value as SortMode }))}>
+                {(Object.keys(SORT_LABELS) as SortMode[]).map((k) => (
+                  <option key={k} value={k}>
+                    {SORT_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div class="chips" role="group" aria-label="Lọc khoản">
+            {(Object.keys(TAG_LABELS) as TagFilter[])
+              .filter((k) => k === 'all' || counts[k] > 0 || view.tag === k)
+              .map((k) => (
+                <button type="button" key={k} class="chip" aria-pressed={view.tag === k} onClick={() => setView((v) => ({ ...v, tag: k }))}>
+                  {TAG_LABELS[k]}
+                  <span class="chip-n num">{counts[k]}</span>
+                </button>
+              ))}
+          </div>
+          {filtered && (
+            <button type="button" class="text-btn" style={{ minHeight: '36px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
+              Xoá bộ lọc
+            </button>
+          )}
+        </div>
+      )}
+
       {sectionBlock('income')}
       {sectionBlock('expense')}
+      {filtered && items.length > 0 && shownTotal === 0 && <p class="group-f" style={{ textAlign: 'center' }}>Không có khoản nào khớp bộ lọc.</p>}
 
       {items.length > 0 && (
         <section class="group">

@@ -90,12 +90,54 @@ describe('migrate', () => {
     ];
     const s = migrate(v2);
     const md = s.months['2026-12'];
-    expect(md.groups?.map((g) => g.name)).toEqual(['Các khoản thu cố định', 'Các khoản chi cố định', 'Các khoản chi tiêu thêm']);
+    expect(md.groups?.map((g) => g.name)).toEqual([
+      'Giáo dục (dạy học)',
+      'Các khoản thu cố định',
+      'Giáo dục (đi học)',
+      'Các khoản chi cố định',
+      'Các khoản chi tiêu thêm',
+    ]);
     const by = Object.fromEntries(md.items.map((i) => [i.id, i]));
     expect(by.a.groupId).toBe('chi-co-dinh');
     expect(by.b.groupId).toBe('thu-co-dinh');
     expect(by.fun).toMatchObject({ section: 'expense', groupId: 'chi-them', priority: 2, cutKey: undefined });
     expect(by.ck).toMatchObject({ section: 'allocation', isRemainder: true });
     expect(md.items.filter((i) => i.section === 'allocation' && !i.isRemainder)).toEqual([]);
+  });
+
+  it('v3 → v4: thêm Giáo dục lên đầu, chuyển khoản dạy/học có sẵn, tính theo buổi', () => {
+    const base = { sourceText: '', priority: 0, dateRule: { kind: 'none' }, graceDays: 0, autopay: false, currency: 'VND', fxBufferPct: 0, dateIsGuess: false, isRemainder: false };
+    const v3 = {
+      ...structuredClone(V1),
+      schemaVersion: 3,
+      months: {
+        '2026-12': {
+          id: '2026-12',
+          groups: [
+            { id: 'thu-co-dinh', section: 'income', name: 'Các khoản thu cố định' },
+            { id: 'chi-co-dinh', section: 'expense', name: 'Các khoản chi cố định' },
+            { id: 'tu-tao', section: 'expense', name: 'Của tôi' },
+          ],
+          items: [
+            { ...base, id: 'd1', section: 'income', label: 'dạy thêm 1', unitAmount: 160000, quantity: 4, amount: 640000, groupId: 'thu-co-dinh' },
+            { ...base, id: 'hp', section: 'expense', label: 'học phí', unitAmount: 1375000, quantity: 1, amount: 1375000, groupId: 'chi-co-dinh' },
+            { ...base, id: 'bo', section: 'income', label: 'bố cho', unitAmount: 1600000, quantity: 1, amount: 1600000, groupId: 'thu-co-dinh' },
+            { ...base, id: 'mine', section: 'expense', label: 'học phí riêng', unitAmount: 100000, quantity: 3, amount: 300000, groupId: 'tu-tao' },
+          ],
+        },
+      },
+    };
+    const s = migrate(v3);
+    expect(s.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(s.sessions).toEqual([]);
+    const md = s.months['2026-12'];
+    expect(md.groups?.map((g) => g.id)).toEqual(['thu-giao-duc', 'thu-co-dinh', 'chi-giao-duc', 'chi-co-dinh', 'tu-tao']);
+    const by = Object.fromEntries(md.items.map((i) => [i.id, i]));
+    expect(by.d1).toMatchObject({ groupId: 'thu-giao-duc', bySession: true });
+    expect(by.hp.groupId).toBe('chi-giao-duc');
+    expect(by.hp.bySession).toBeUndefined(); // 1 lần → không phải theo buổi
+    expect(by.bo.groupId).toBe('thu-co-dinh');
+    expect(by.mine.groupId).toBe('tu-tao'); // thư mục do người dùng tạo: không bị động tới
+    expect(migrate(structuredClone(s))).toEqual(s);
   });
 });

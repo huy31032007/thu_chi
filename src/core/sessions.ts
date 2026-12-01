@@ -1,0 +1,63 @@
+// Buổi dạy / buổi học: ghi một buổi thì tiền của khoản theo buổi tự tăng lên. Hàm thuần.
+
+import type { ISODate, MonthId } from './dates';
+import type { PlanItem, SessionLog } from './types';
+
+export const MAX_SESSIONS_PER_ITEM = 200;
+
+export function makeSession(id: string, itemId: string, monthId: MonthId, date: ISODate, count = 1): SessionLog {
+  if (!Number.isInteger(count) || count <= 0) throw new RangeError('Số buổi phải là số nguyên dương');
+  return { id, itemId, monthId, date, count };
+}
+
+/** Tổng số buổi đã ghi của từng khoản trong một tháng (itemId → số buổi). */
+export function sessionsDoneMap(logs: readonly SessionLog[], monthId: MonthId): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of logs) if (l.monthId === monthId) out[l.itemId] = (out[l.itemId] ?? 0) + l.count;
+  return out;
+}
+
+/** Số buổi dự kiến của khoản theo buổi (số nguyên ≥ 0). */
+export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
+  return Number.isFinite(it.quantity) && it.quantity > 0 ? Math.round(it.quantity) : 0;
+}
+
+/**
+ * Áp số buổi thực tế vào kế hoạch: khoản theo buổi có tiền = đơn giá × max(dự kiến, thực tế),
+ * và mang `sessionsDone` để hiển thị. Khoản khác giữ nguyên tham chiếu; không có gì đổi thì trả lại đúng mảng cũ.
+ */
+export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>): PlanItem[] {
+  let changed = false;
+  const out = items.map((it) => {
+    if (!it.bySession) return it;
+    const d = done[it.id] ?? 0;
+    const planned = plannedSessions(it);
+    const amount = it.unitAmount * Math.max(planned, d);
+    if (it.sessionsDone === d && it.amount === amount) return it;
+    changed = true;
+    return { ...it, amount, sessionsDone: d };
+  });
+  return changed ? out : items;
+}
+
+/** Tiền của các buổi đã diễn ra (đơn giá × số buổi thực tế). */
+export function earnedOf(it: Pick<PlanItem, 'unitAmount' | 'sessionsDone' | 'bySession'>): number {
+  return it.bySession ? it.unitAmount * (it.sessionsDone ?? 0) : 0;
+}
+
+/** Bỏ 1 buổi gần nhất của khoản trong tháng (giảm `count` hoặc xoá bản ghi). Trả về mảng mới. */
+export function removeLatestSession(logs: readonly SessionLog[], itemId: string, monthId: MonthId): SessionLog[] {
+  let idx = -1;
+  for (let i = logs.length - 1; i >= 0; i--) {
+    if (logs[i].itemId === itemId && logs[i].monthId === monthId) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx < 0) return logs.slice();
+  const l = logs[idx];
+  const next = logs.slice();
+  if (l.count > 1) next[idx] = { ...l, count: l.count - 1 };
+  else next.splice(idx, 1);
+  return next;
+}

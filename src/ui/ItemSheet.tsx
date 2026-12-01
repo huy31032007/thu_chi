@@ -3,7 +3,8 @@ import { WEEKDAY_LONG, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { composeSource, groupIdOf } from '../core/plan';
 import type { DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
-import { monthGroups, updateItem, type AppState } from '../app/state';
+import { sessionsDoneMap } from '../core/sessions';
+import { addSession, monthGroups, removeSession, today, updateItem, type AppState } from '../app/state';
 import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 interface Props {
@@ -18,10 +19,11 @@ type DateKind = DateRule['kind'];
 
 export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const groups = monthGroups(s, month);
-  const intQty = item.quantity >= 1 && Number.isInteger(item.quantity);
+  const intQty = (item.quantity >= 1 || (item.bySession && item.quantity === 0)) && Number.isInteger(item.quantity);
   const [label, setLabel] = useState(item.label);
   const [unitText, setUnitText] = useState(toInput(intQty ? item.unitAmount : item.amount));
   const [qty, setQty] = useState(intQty ? item.quantity : 1);
+  const [bySession, setBySession] = useState(!!item.bySession);
   const [section, setSection] = useState<Section>(item.section);
   const [groupId, setGroupId] = useState(groupIdOf(item, groups) ?? '');
   const [kind, setKind] = useState<DateKind>(item.dateRule.kind);
@@ -38,7 +40,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const [err, setErr] = useState<string | null>(null);
 
   const unit = parseMoneyInput(unitText);
-  const q = Math.max(1, Math.min(99, Math.round(qty) || 1));
+  // Theo buổi cho phép 0 buổi dự kiến: tiền chỉ xuất hiện khi bạn ghi buổi đã diễn ra.
+  const minQ = bySession ? 0 : 1;
+  const q = Math.max(minQ, Math.min(99, Number.isFinite(qty) ? Math.round(qty) : minQ));
+  const done = sessionsDoneMap(s.sessions, month)[item.id] ?? 0;
   const valid = unit !== null && unit >= 0 && label.trim().length > 0;
   const sectionGroups = groups.filter((g) => g.section === section);
   const gid = sectionGroups.some((g) => g.id === groupId) ? groupId : sectionGroups[0]?.id;
@@ -54,6 +59,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
       unitAmount: unit,
       quantity: q,
       amount: unit * q,
+      bySession: section !== 'allocation' && bySession,
       sourceText: composeSource(label.trim(), unit, q),
       groupId: section === 'allocation' ? undefined : gid,
       section,
@@ -113,18 +119,45 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <input type="text" inputMode="decimal" placeholder="vd 130 hoặc 1tr6" value={unitText} onInput={(e) => setUnitText(e.currentTarget.value)} />
           </label>
           <div class="form-row">
-            <span>{section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
-            <span class="stepper" role="group" aria-label="Số lần">
-              <button type="button" aria-label="Bớt 1 lần" disabled={q <= 1} onClick={() => setQty(q - 1)}>
+            <span>{bySession ? 'Số buổi dự kiến' : section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
+            <span class="stepper" role="group" aria-label={bySession ? 'Số buổi dự kiến' : 'Số lần'}>
+              <button type="button" aria-label="Bớt 1" disabled={q <= minQ} onClick={() => setQty(q - 1)}>
                 −
               </button>
-              <input type="number" inputMode="numeric" min={1} max={99} value={q} aria-label="Số lần" onInput={(e) => setQty(Number(e.currentTarget.value))} />
-              <button type="button" aria-label="Thêm 1 lần" disabled={q >= 99} onClick={() => setQty(q + 1)}>
+              <input type="number" inputMode="numeric" min={minQ} max={99} value={q} aria-label="Số lượng" onInput={(e) => setQty(Number(e.currentTarget.value))} />
+              <button type="button" aria-label="Thêm 1" disabled={q >= 99} onClick={() => setQty(q + 1)}>
                 +
               </button>
             </span>
           </div>
+          {section !== 'allocation' && (
+            <label class="form-row">
+              <span>Tính theo buổi</span>
+              <input type="checkbox" class="switch" checked={bySession} onChange={(e) => setBySession(e.currentTarget.checked)} />
+            </label>
+          )}
+          {bySession && item.bySession && (
+            <div class="form-row">
+              <span>{section === 'income' ? 'Đã dạy tháng này' : 'Đã học tháng này'}</span>
+              <span class="stepper" role="group" aria-label="Số buổi đã diễn ra">
+                <button type="button" aria-label="Bỏ 1 buổi" disabled={done <= 0} onClick={() => removeSession(item.id, item.label, month)}>
+                  −
+                </button>
+                <output aria-live="polite">{done}</output>
+                <button type="button" aria-label="Ghi thêm 1 buổi" onClick={() => addSession(item.id, item.label, month, today())}>
+                  +
+                </button>
+              </span>
+            </div>
+          )}
         </div>
+        {bySession && (
+          <p class="group-f" style={{ marginTop: '-8px' }}>
+            {item.bySession
+              ? 'Mỗi buổi đã diễn ra làm tiền của khoản tự tăng. Nếu số buổi thực tế nhiều hơn dự kiến, tiền tính theo số thực tế.'
+              : 'Lưu lại để bắt đầu ghi từng buổi. Tiền sẽ tự tăng theo số buổi đã diễn ra.'}
+          </p>
+        )}
         <p class={'preview' + (!valid || err ? ' err' : ' gold')} aria-live="polite" style={{ marginTop: '-8px' }}>
           {err ?? (valid && unit !== null ? `${q > 1 ? `${fmtK(unit)} × ${q} = ` : ''}${fmtK(unit * q)}` : !label.trim() ? 'Thiếu tên khoản' : 'Số tiền chưa đúng')}
         </p>

@@ -19,6 +19,7 @@ import { addMonths, monthOf, type ISODate, type MonthId } from '../core/dates';
 import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
 import { computeMonth, emergencyFundProgress, type FundProgress, type MonthSummary } from '../core/engine';
 import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
+import { applySessions, sessionsDoneMap } from '../core/sessions';
 import type { PlanItem } from '../core/types';
 import type { AppState } from './migrate';
 
@@ -41,11 +42,16 @@ export const HORIZON_DAYS = 45;
 /** Kế hoạch dùng cho tháng m: của chính tháng đó, nếu chưa có thì tháng gần nhất trước đó. */
 export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
   return memo(s, `items:${m}`, () => {
-    if (s.months[m]?.items.length) return s.months[m].items;
-    const ids = Object.keys(s.months)
-      .filter((k) => k < m && s.months[k].items.length)
-      .sort();
-    return ids.length ? s.months[ids[ids.length - 1]].items : [];
+    let base: PlanItem[];
+    if (s.months[m]?.items.length) base = s.months[m].items;
+    else {
+      const ids = Object.keys(s.months)
+        .filter((k) => k < m && s.months[k].items.length)
+        .sort();
+      base = ids.length ? s.months[ids[ids.length - 1]].items : [];
+    }
+    // Khoản theo buổi: tiền tự nhảy lên theo số buổi đã ghi trong tháng.
+    return applySessions(base, sessionsDoneMap(s.sessions, m));
   });
 }
 

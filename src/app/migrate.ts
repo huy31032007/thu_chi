@@ -5,10 +5,11 @@ import type { DateOverrides, SplitRow, StatusMap } from '../core/cashflow';
 import { DEFAULT_CUT_ORDER } from '../core/engine';
 import type { ISODate, MonthId } from '../core/dates';
 import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
-import { groupsOrDefault, toGrouped } from '../core/plan';
-import type { CutKey, LedgerEntry, PlanGroup, PlanItem, TransferOut, WalletTag } from '../core/types';
+import { isEducationLabel } from '../core/classify';
+import { autoSession, GROUP_EXPENSE_EDU, GROUP_EXPENSE_FIXED, GROUP_INCOME_EDU, GROUP_INCOME_FIXED, groupsOrDefault, toGrouped, withEducationGroups } from '../core/plan';
+import type { CutKey, LedgerEntry, PlanGroup, PlanItem, SessionLog, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export interface MonthData {
   id: MonthId;
@@ -65,6 +66,8 @@ export interface AppState {
   ledger: LedgerEntry[];
   overrides: DateOverrides;
   closedMonths: Record<MonthId, ClosedMonth>;
+  /** Sổ buổi dạy/học đã diễn ra (từ schema 4). */
+  sessions: SessionLog[];
   settings: Settings;
 }
 
@@ -88,6 +91,7 @@ export function emptyState(): AppState {
     ledger: [],
     overrides: {},
     closedMonths: {},
+    sessions: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -160,6 +164,29 @@ function v2to3(r: Record<string, unknown>): Record<string, unknown> {
   return { ...r, months, schemaVersion: 3 };
 }
 
+/**
+ * v3 → v4: thêm sổ buổi; chèn thư mục Giáo dục lên đầu mỗi nhóm; chuyển các khoản dạy/học có sẵn
+ * (đang nằm ở thư mục cố định mặc định) vào đó; khoản giáo dục có nhiều buổi → tính theo buổi.
+ */
+function v3to4(r: Record<string, unknown>): Record<string, unknown> {
+  const months: Record<string, MonthData> = {};
+  for (const [k, m] of Object.entries(isObj(r.months) ? r.months : {})) {
+    if (!isObj(m)) continue;
+    const md = m as unknown as MonthData;
+    const groups = withEducationGroups(groupsOrDefault(md.groups));
+    const items = (Array.isArray(md.items) ? md.items : []).map((it) => {
+      let x = it;
+      const inDefaultFixed = !x.groupId || x.groupId === GROUP_INCOME_FIXED || x.groupId === GROUP_EXPENSE_FIXED;
+      if ((x.section === 'income' || x.section === 'expense') && inDefaultFixed && isEducationLabel(x.label)) {
+        x = { ...x, groupId: x.section === 'income' ? GROUP_INCOME_EDU : GROUP_EXPENSE_EDU };
+      }
+      return autoSession(x);
+    });
+    months[k] = { ...md, groups, items };
+  }
+  return { ...r, months, sessions: [], schemaVersion: 4 };
+}
+
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */
 export function migrate(raw: unknown): AppState {
   const base = emptyState();
@@ -171,6 +198,7 @@ export function migrate(raw: unknown): AppState {
   let r: Record<string, unknown> = raw;
   if (v < 2) r = v1to2(r);
   if (v < 3) r = v2to3(r);
+  if (v < 4) r = v3to4(r);
   const settings = isObj(r.settings) ? (r.settings as Partial<Settings>) : {};
   return {
     ...base,
@@ -180,6 +208,7 @@ export function migrate(raw: unknown): AppState {
     ledger: Array.isArray(r.ledger) ? (r.ledger as LedgerEntry[]) : [],
     overrides: isObj(r.overrides) ? (r.overrides as DateOverrides) : {},
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
+    sessions: Array.isArray(r.sessions) ? (r.sessions as SessionLog[]) : [],
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };
