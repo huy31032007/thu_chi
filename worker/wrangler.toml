@@ -5,8 +5,8 @@ compatibility_date = "2025-09-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "thu-chi-sync"
-# Thay bằng database_id in ra từ lệnh: npx wrangler d1 create thu-chi-sync
-database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
+# database_id của D1 "thu-chi-sync" (tạo trên dashboard Cloudflare)
+database_id = "4a1d1fa6-cd49-43ba-8670-be0c7b2815df"
 
 [vars]
 # Địa chỉ app trên Vercel, vd "https://thu-chi.vercel.app". "*" = cho phép mọi nơi (dữ liệu vẫn mã hoá).
