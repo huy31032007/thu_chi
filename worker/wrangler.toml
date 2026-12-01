@@ -1,0 +1,13 @@
+name = "thu-chi-sync"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "thu-chi-sync"
+# Thay bằng database_id in ra từ lệnh: npx wrangler d1 create thu-chi-sync
+database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
+
+[vars]
+# Địa chỉ app trên Vercel, vd "https://thu-chi.vercel.app". "*" = cho phép mọi nơi (dữ liệu vẫn mã hoá).
+ALLOWED_ORIGINS = "*"

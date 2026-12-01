@@ -65,3 +65,7 @@ Ngày trong app hiện là **VÍ DỤ** lấy từ bảng thiết kế (Claude n
 ## Dữ liệu
 
 Chỉ lưu trên máy (IndexedDB, đã xin `navigator.storage.persist()`). Safari có thể xoá dữ liệu web lâu không dùng → app nhắc **Sao lưu** mỗi 7 ngày (file JSON có `schemaVersion`, khôi phục trong Cài đặt).
+
+## Đồng bộ máy tính ↔ điện thoại
+
+Tuỳ chọn, mã hoá đầu-cuối (AES-256-GCM, khoá suy từ mật khẩu đồng bộ bằng PBKDF2). Máy chủ là Cloudflare Worker + D1 trong thư mục [`worker/`](worker/README.md), miễn phí. App vẫn chạy offline; có mạng thì tự đồng bộ (khi mở app, 1,5 giây sau mỗi thay đổi, khi quay lại app, mỗi phút). Hai máy cùng sửa thì gộp ba chiều theo từng khoản; số dư cộng dồn thay đổi của cả hai máy.

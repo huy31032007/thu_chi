@@ -37,6 +37,21 @@ export interface CommitEvent {
   label: string;
 }
 const commitListeners = new Set<(e: CommitEvent) => void>();
+/** Báo mỗi khi người dùng làm thay đổi dữ liệu (không gồm dữ liệu kéo từ máy chủ về). */
+const changeListeners = new Set<() => void>();
+
+export function onChange(cb: () => void): () => void {
+  changeListeners.add(cb);
+  return () => void changeListeners.delete(cb);
+}
+
+/** Áp dữ liệu đã gộp từ máy chủ: không tạo bước hoàn tác và xoá các bước cũ (tránh hoàn tác ngược mất dữ liệu máy khác). */
+export function applyRemoteState(next: AppState): void {
+  if (next === state) return;
+  state = next;
+  undoStack.length = 0;
+  emit();
+}
 
 export function getState(): AppState {
   return state;
@@ -56,6 +71,7 @@ export function commit(label: string | null, fn: (s: AppState) => AppState): voi
   const next = fn(prev);
   if (next === prev) return;
   state = next;
+  changeListeners.forEach((l) => l());
   if (label) {
     const token = ++tokenSeq;
     undoStack.push({ token, label, prev });
@@ -71,6 +87,7 @@ export function undo(token: number): boolean {
   if (!top || top.token !== token) return false;
   undoStack.pop();
   state = top.prev;
+  changeListeners.forEach((l) => l());
   emit();
   return true;
 }

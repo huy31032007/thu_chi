@@ -1,0 +1,228 @@
+import { useState } from 'preact/hooks';
+import { randomPassphrase, type SyncKeys } from '../app/crypto';
+import type { AppState } from '../app/state';
+import type { RemoteRecord } from '../app/sync';
+import { DEFAULT_SYNC_URL, sync, useSyncStatus } from '../app/syncRuntime';
+
+const MIN_PASS = 10;
+
+const hhmm = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+type Step = { kind: 'form' } | { kind: 'choose'; keys: SyncKeys; remote: RemoteRecord } | { kind: 'create'; keys: SyncKeys };
+
+export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) => void }) {
+  const status = useSyncStatus();
+  const [endpoint, setEndpoint] = useState(sync.endpoint ?? DEFAULT_SYNC_URL);
+  const [pass, setPass] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>({ kind: 'form' });
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  const localEmpty = Object.values(s.months).every((m) => !m.items.length) && !s.ledger.length;
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await fn();
+    } catch (e) {
+      setErr((e as Error).message || 'Có lỗi, thử lại.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connect = (e: Event) => {
+    e.preventDefault();
+    if (!/^https?:\/\/\S+$/.test(endpoint.trim())) return setErr('Nhập địa chỉ máy chủ, vd https://thu-chi-sync.ten-ban.workers.dev');
+    if (pass.trim().length < MIN_PASS) return setErr(`Mật khẩu đồng bộ cần ít nhất ${MIN_PASS} ký tự.`);
+    void run(async () => {
+      const { keys, remote } = await sync.probe(endpoint.trim(), pass);
+      if (remote && localEmpty) {
+        await sync.enable(endpoint.trim(), keys, remote, 'download');
+        onToast('Đã tải dữ liệu đồng bộ về máy này.');
+      } else if (remote) setStep({ kind: 'choose', keys, remote });
+      else setStep({ kind: 'create', keys });
+    });
+  };
+
+  const finish = (mode: 'download' | 'upload', keys: SyncKeys, remote: RemoteRecord | null) =>
+    run(async () => {
+      await sync.enable(endpoint.trim(), keys, remote, mode);
+      setPass('');
+      setStep({ kind: 'form' });
+      onToast(mode === 'download' ? 'Đã tải dữ liệu đồng bộ về máy này.' : 'Đã bật đồng bộ.');
+    });
+
+  const statusText =
+    status.kind === 'syncing'
+      ? 'Đang đồng bộ…'
+      : status.kind === 'offline'
+        ? `Chưa có mạng, sẽ tự đồng bộ khi có mạng.${status.lastSyncAt ? ` Lần cuối ${hhmm(status.lastSyncAt)}.` : ''}`
+        : status.kind === 'error'
+          ? status.message
+          : status.kind === 'idle'
+            ? status.lastSyncAt
+              ? `Đã đồng bộ lúc ${hhmm(status.lastSyncAt)}.`
+              : 'Đã bật đồng bộ.'
+            : '';
+
+  if (status.kind !== 'off') {
+    return (
+      <section class="group">
+        <h2 class="group-h">Đồng bộ</h2>
+        <div class="card">
+          <div class="form-row">
+            <span>Trạng thái</span>
+            <span class={status.kind === 'error' ? 'red' : 'l2'} style={{ textAlign: 'right', fontSize: '0.9375rem' }} role="status">
+              {statusText}
+            </span>
+          </div>
+          <div class="form-row">
+            <span>Máy chủ</span>
+            <span class="l2" style={{ fontSize: '0.875rem', overflowWrap: 'anywhere', textAlign: 'right' }}>
+              {(sync.endpoint ?? '').replace(/^https?:\/\//, '')}
+            </span>
+          </div>
+        </div>
+        <div class="stack" style={{ marginTop: '10px' }}>
+          <button class="btn" disabled={status.kind === 'syncing'} onClick={() => void sync.syncNow()}>
+            Đồng bộ ngay
+          </button>
+          {confirmOff ? (
+            <>
+              <p class="group-f">Tắt trên máy này: dữ liệu vẫn còn trên máy và trên máy chủ, chỉ ngừng đồng bộ. Bật lại bằng cùng mật khẩu.</p>
+              <button
+                class="btn danger"
+                onClick={() =>
+                  void sync.disable().then(() => {
+                    setConfirmOff(false);
+                    onToast('Đã tắt đồng bộ trên máy này.');
+                  })
+                }
+              >
+                Tắt đồng bộ
+              </button>
+              <button class="btn gray" onClick={() => setConfirmOff(false)}>
+                Giữ lại
+              </button>
+            </>
+          ) : (
+            <button class="btn gray" onClick={() => setConfirmOff(true)}>
+              Tắt đồng bộ trên máy này
+            </button>
+          )}
+        </div>
+        <p class="group-f">Dữ liệu được mã hoá trên máy trước khi gửi; máy chủ không đọc được số liệu của bạn.</p>
+      </section>
+    );
+  }
+
+  if (step.kind === 'choose') {
+    return (
+      <section class="group">
+        <h2 class="group-h">Đồng bộ</h2>
+        <p class="group-f" style={{ marginBottom: '10px' }}>
+          Máy chủ đã có dữ liệu (cập nhật {hhmm(step.remote.updatedAt)}). Máy này cũng có dữ liệu. Chọn bản muốn giữ:
+        </p>
+        <div class="stack">
+          <button class="btn" disabled={busy} onClick={() => void finish('download', step.keys, step.remote)}>
+            Dùng dữ liệu đã đồng bộ (thay máy này)
+          </button>
+          <button class="btn gray" disabled={busy} onClick={() => void finish('upload', step.keys, step.remote)}>
+            Ghi dữ liệu máy này lên (thay bản đã đồng bộ)
+          </button>
+          <button class="btn gray" disabled={busy} onClick={() => setStep({ kind: 'form' })}>
+            Quay lại
+          </button>
+        </div>
+        {err && <p class="group-f red">{err}</p>}
+      </section>
+    );
+  }
+
+  if (step.kind === 'create') {
+    return (
+      <section class="group">
+        <h2 class="group-h">Đồng bộ</h2>
+        <p class="group-f" style={{ marginBottom: '10px' }}>
+          Chưa có dữ liệu nào với mật khẩu này. Nếu bạn đã bật đồng bộ ở máy khác, có thể bạn gõ sai mật khẩu: hãy quay lại và gõ lại.
+        </p>
+        <div class="stack">
+          <button class="btn" disabled={busy} onClick={() => void finish('upload', step.keys, null)}>
+            Tạo kho đồng bộ mới từ máy này
+          </button>
+          <button class="btn gray" disabled={busy} onClick={() => setStep({ kind: 'form' })}>
+            Quay lại
+          </button>
+        </div>
+        {err && <p class="group-f red">{err}</p>}
+      </section>
+    );
+  }
+
+  return (
+    <section class="group">
+      <h2 class="group-h">Đồng bộ máy tính ↔ điện thoại</h2>
+      <form class="card" onSubmit={connect}>
+        <label class="form-row">
+          <span>Máy chủ</span>
+          <input
+            type="url"
+            inputMode="url"
+            autocapitalize="off"
+            autocomplete="off"
+            placeholder="https://….workers.dev"
+            value={endpoint}
+            onInput={(e) => setEndpoint(e.currentTarget.value)}
+            style={{ width: '12rem' }}
+          />
+        </label>
+        <label class="form-row">
+          <span>Mật khẩu</span>
+          <input
+            type={(show ? 'text' : 'password') as 'password'}
+            autocapitalize="off"
+            autocomplete="new-password"
+            spellcheck={false}
+            placeholder={`≥ ${MIN_PASS} ký tự`}
+            value={pass}
+            onInput={(e) => setPass(e.currentTarget.value)}
+            style={{ width: '12rem' }}
+          />
+        </label>
+        <div class="form-row" style={{ justifyContent: 'flex-start', gap: '16px' }}>
+          <button type="button" class="text-btn" onClick={() => setShow((x) => !x)}>
+            {show ? 'Ẩn' : 'Hiện'}
+          </button>
+          <button
+            type="button"
+            class="text-btn"
+            onClick={() => {
+              setPass(randomPassphrase());
+              setShow(true);
+            }}
+          >
+            Tạo mật khẩu ngẫu nhiên
+          </button>
+        </div>
+        <div style={{ padding: '6px 16px 14px' }}>
+          <button class="btn" type="submit" disabled={busy}>
+            {busy ? 'Đang kết nối…' : 'Kết nối'}
+          </button>
+        </div>
+      </form>
+      {err && <p class="group-f red">{err}</p>}
+      <p class="group-f">
+        Nhập cùng một mật khẩu trên máy tính và điện thoại để dùng chung dữ liệu. Mật khẩu dùng để mã hoá dữ liệu: mất mật khẩu thì không mở được bản đồng bộ, hãy lưu nó vào
+        Ghi chú hoặc trình quản lý mật khẩu.
+      </p>
+    </section>
+  );
+}

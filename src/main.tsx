@@ -9,11 +9,15 @@ import '@fontsource/saira-condensed/700.css';
 import '@fontsource/saira-condensed/800.css';
 import './app/styles.css';
 import { initStore } from './app/state';
+import { startSync } from './app/syncRuntime';
 import { requestPersist } from './app/storage';
 import { App } from './ui/App';
 
 // Nạp dữ liệu trước rồi mới vẽ, tránh lần vẽ đầu bị trống.
-void initStore().then(() => render(<App />, document.getElementById('app')!));
+void initStore().then(() => {
+  render(<App />, document.getElementById('app')!);
+  void startSync();
+});
 void requestPersist();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

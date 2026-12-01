@@ -6,6 +6,7 @@ import { exportBackup, exportIcs, importBackup } from '../app/backup';
 import { todayView } from '../app/derive';
 import { setBufferSaved, updateSettings, type AppState } from '../app/state';
 import { IconChevron, parseMoneyInput, Sheet, SheetTop, toInput } from './common';
+import { SyncSection } from './SyncSection';
 
 const CUT_NAME: Record<CutKey, string> = { stocks: 'Chứng khoán', partner: 'Người yêu', fun: 'Đi chơi' };
 
@@ -71,6 +72,8 @@ export function SettingsSheet({ s, t, onClose, onToast, onReconcile }: { s: AppS
   return (
     <Sheet onClose={onClose} labelledBy="set-h">
       <SheetTop id="set-h" title="Cài đặt" onClose={onClose} />
+
+      <SyncSection s={s} onToast={onToast} />
 
       <section class="group">
         <h2 class="group-h">Tiền</h2>
