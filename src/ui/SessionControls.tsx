@@ -1,4 +1,6 @@
 import type { ISODate, MonthId } from '../core/dates';
+import { fmtK } from '../core/money';
+import { MAX_SESSIONS_PER_ITEM, plannedSessions } from '../core/sessions';
 import type { PlanItem } from '../core/types';
 import { addSession, removeSession } from '../app/state';
 import { haptic } from './common';
@@ -24,6 +26,7 @@ export function SessionControls({ item, month, t }: { item: PlanItem; month: Mon
         type="button"
         class="sess-btn plus"
         aria-label={`Ghi thêm 1 buổi ${item.label}`}
+        disabled={done >= MAX_SESSIONS_PER_ITEM}
         onClick={() => {
           haptic();
           addSession(item.id, item.label, month, t);
@@ -38,7 +41,7 @@ export function SessionControls({ item, month, t }: { item: PlanItem; month: Mon
 /** "Đã 2/4 buổi · 160k/buổi · kiếm 320k" */
 export function sessionSummary(item: PlanItem, income: boolean): string {
   const done = item.sessionsDone ?? 0;
-  const planned = Math.round(item.quantity) || 0;
-  const money = new Intl.NumberFormat('vi-VN').format(Math.round((item.unitAmount * done) / 1000));
-  return `Đã ${done}/${planned} buổi · ${new Intl.NumberFormat('vi-VN').format(Math.round(item.unitAmount / 1000))}k/buổi · ${income ? 'kiếm' : 'chi'} ${money}k`;
+  const planned = plannedSessions(item);
+  // fmtK: giữ phần lẻ (45,5k) thay vì làm tròn mất tiền khi hiển thị.
+  return `Đã ${done}/${planned} buổi · ${fmtK(item.unitAmount)}/buổi · ${income ? 'kiếm' : 'chi'} ${fmtK(item.unitAmount * done)}`;
 }

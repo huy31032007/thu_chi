@@ -4,7 +4,7 @@ import { computeMonth } from '../src/core/engine';
 import { isEducationLabel } from '../src/core/classify';
 import { parseLine } from '../src/core/parser/line';
 import { autoSession, GROUP_EXPENSE_EDU, GROUP_INCOME_EDU, DEFAULT_GROUPS, makePlanItem, toGrouped, withEducationGroups } from '../src/core/plan';
-import { applySessions, earnedOf, makeSession, removeLatestSession, sessionsDoneMap } from '../src/core/sessions';
+import { applySessions, earnedOf, makeSession, remapSessions, removeLatestSession, sessionsDoneMap } from '../src/core/sessions';
 import type { PlanItem } from '../src/core/types';
 
 const K = 1000;
@@ -36,6 +36,8 @@ describe('thư mục Giáo dục mặc định', () => {
     expect(isEducationLabel('hoc phi')).toBe(true);
     expect(isEducationLabel('xang day them')).toBe(true); // khớp theo từ, vị trí nào cũng được
     expect(isEducationLabel('dayroom')).toBe(false);
+    expect(isEducationLabel('Dạy học lớp 9')).toBe(true);
+    expect(isEducationLabel('Đi học tiếng Anh')).toBe(true);
   });
   it('toGrouped + autoSession: "dạy thêm 160x4" → Giáo dục, theo buổi', () => {
     const t = toGrouped(item('dạy thêm 1', 160 * K, 4));
@@ -104,6 +106,13 @@ describe('sổ buổi: tiền tự nhảy lên', () => {
     expect(logs).toHaveLength(3); // không đổi mảng gốc
   });
 
+  it('remapSessions: chỉ đổi id trong đúng tháng, không có gì đổi thì giữ tham chiếu', () => {
+    const r = remapSessions(logs, '2026-12', { 'dạy thêm 1': 'moi' });
+    expect(sessionsDoneMap(r, '2026-12')).toEqual({ moi: 3 });
+    expect(sessionsDoneMap(r, '2026-11')).toEqual({ 'dạy thêm 1': 1 });
+    expect(remapSessions(logs, '2026-10', { 'dạy thêm 1': 'moi' })).toBe(logs);
+  });
+
   it('từ chối số buổi không hợp lệ', () => {
     expect(() => makeSession('x', 'i', '2026-12', '2026-12-01', 0)).toThrow();
     expect(() => makeSession('x', 'i', '2026-12', '2026-12-01', 1.5)).toThrow();
@@ -130,6 +139,19 @@ describe('dòng tiền với thu theo buổi', () => {
     expect(receivedAmountOf(occOf(3))).toBe(480 * K);
     expect(receivedAmountOf(occOf(0))).toBe(640 * K);
     expect(receivedAmountOf(occOf(6))).toBe(960 * K);
+  });
+
+  it('hằng tuần: Thận trọng chỉ tính buổi đã dạy, rải vào các lần sớm nhất', () => {
+    const weekly = { ...base, dateRule: { kind: 'weekly' as const, weekday: 1 } };
+    const occ = (done: number) => generateOccurrences(applySessions([weekly], { 'dạy thêm 1': done }), '2026-12');
+    const o1 = occ(1);
+    expect(o1.map((o) => o.amount)).toEqual([160 * K, 160 * K, 160 * K, 160 * K]);
+    expect(o1.map((o) => o.amountSafe)).toEqual([160 * K, 0, 0, 0]);
+    const o6 = occ(6); // dạy nhiều hơn kế hoạch: lần cuối gánh phần thêm
+    expect(o6.map((o) => o.amountSafe)).toEqual(o6.map((o) => o.amount));
+    expect(o6.reduce((a, o) => a + (o.amountSafe ?? 0), 0)).toBe(960 * K);
+    const safeEnd = forecast({ balance: 0, today: '2026-12-01', occurrences: o1, status: {}, mode: 'safe', days: 31, floor: 0 }).at(-1)!.end;
+    expect(safeEnd).toBe(160 * K);
   });
 
   it('khoản thường không có amountSafe', () => {

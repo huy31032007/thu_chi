@@ -8,7 +8,7 @@ import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
-import { makeSession, MAX_SESSIONS_PER_ITEM, removeLatestSession, sessionsDoneMap } from '../core/sessions';
+import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
 import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, type AppState, type Settings, type SplitSnapshot } from './migrate';
@@ -182,14 +182,17 @@ export function deleteGroup(m: MonthId, id: string) {
   const before = monthGroups(state, m);
   const g = before.find((x) => x.id === id);
   if (!g) return;
-  commit(`Đã xoá thư mục "${g.name}".`, (st) =>
-    patchGroups(
+  const gone = new Set((state.months[m]?.items ?? []).filter((i) => groupIdOf(i, before) === id).map((i) => i.id));
+  commit(`Đã xoá thư mục "${g.name}".`, (st) => {
+    const next = patchGroups(
       st,
       m,
       (gs) => gs.filter((x) => x.id !== id),
       (items) => items.filter((i) => groupIdOf(i, before) !== id),
-    ),
-  );
+    );
+    // Buổi đã ghi của các khoản bị xoá cũng bỏ theo (hoàn tác khôi phục cả hai).
+    return gone.size ? { ...next, sessions: st.sessions.filter((l) => !gone.has(l.itemId)) } : next;
+  });
 }
 
 const parseOpts = () => ({ bareUnit: state.settings.bareUnit, aliases: state.settings.aliases });
@@ -306,7 +309,8 @@ export function setQuantity(m: MonthId, it: PlanItem, quantity: number) {
 export function deleteItem(m: MonthId, it: PlanItem) {
   commit(`Đã xoá dòng "${it.sourceText}".`, (st) => ({
     ...patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)),
-    sessions: st.sessions.filter((l) => !(l.itemId === it.id && l.monthId === m)),
+    // Mọi tháng: tháng chưa có kế hoạch riêng mượn khoản này (cùng id) nên buổi ghi ở đó cũng thuộc về nó.
+    sessions: st.sessions.filter((l) => l.itemId !== it.id),
   }));
 }
 
@@ -333,9 +337,15 @@ export function removeSession(itemId: string, label: string, m: MonthId): boolea
 
 export function copyFromMonth(from: MonthId, to: MonthId) {
   const src = state.months[from]?.items ?? [];
+  const items = copyPlan(src);
+  // Tháng `to` chưa có kế hoạch riêng thì đang mượn kế hoạch tháng trước: buổi đã ghi (Hôm nay → +1)
+  // mang id khoản cũ → chuyển sang id khoản mới, không thì số buổi và tiền "biến mất".
+  const idMap: Record<string, string> = {};
+  src.forEach((it, i) => (idMap[it.id] = items[i].id));
   commit(`Đã chép kế hoạch tháng ${Number(from.slice(5))}.`, (st) => ({
     ...st,
-    months: { ...st.months, [to]: { id: to, items: copyPlan(src), groups: monthGroups(st, from), createdFrom: from } },
+    months: { ...st.months, [to]: { id: to, items, groups: monthGroups(st, from), createdFrom: from } },
+    sessions: remapSessions(st.sessions, to, idMap),
   }));
 }
 

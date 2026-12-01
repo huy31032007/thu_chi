@@ -77,9 +77,13 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
       }
       const n = Math.max(1, Math.min(dates.length, Math.round(it.quantity) || 1));
       const per = it.quantity > 1 && Math.round(it.quantity) === it.quantity ? it.unitAmount : Math.round(it.amount / n);
+      // Thu theo buổi hằng tuần: tiền các buổi đã dạy rải vào các lần sớm nhất (tổng = tiền đã dạy).
+      let earned = safe;
       for (let k = 0; k < n; k++) {
         const amt = k === n - 1 ? it.amount - per * (n - 1) : per;
-        out.push(mk(dates[k], amt, k, n));
+        const s = earned === undefined ? undefined : Math.max(0, Math.min(amt, earned));
+        if (s !== undefined && earned !== undefined) earned -= s;
+        out.push(mk(dates[k], amt, k, n, s));
       }
     }
   }

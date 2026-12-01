@@ -3,7 +3,7 @@
 
 import { deepEqual, merge3 } from '../core/merge3';
 import { deriveKeys, fromHex, open, seal, sha256Hex, type SyncKeys } from './crypto';
-import type { AppState } from './migrate';
+import { NewerSchemaError, type AppState } from './migrate';
 
 export interface SyncConfig {
   endpoint: string;
@@ -147,10 +147,21 @@ export class SyncEngine {
   }
 
   private async decrypt(rec: RemoteRecord, keys: SyncKeys): Promise<AppState> {
+    let raw: unknown;
     try {
-      return this.deps.migrate(await open(rec, keys));
+      raw = await open(rec, keys);
     } catch {
       throw new SyncError('Không giải mã được dữ liệu đồng bộ.', 'decrypt');
+    }
+    // Giải mã được nhưng không đọc được (vd máy khác đã lên phiên bản app mới hơn): báo đúng lý do,
+    // đừng để người dùng tưởng sai mật khẩu. Không ghi đè gì lên máy chủ.
+    try {
+      return this.deps.migrate(raw);
+    } catch (e) {
+      throw new SyncError(
+        e instanceof NewerSchemaError ? 'Máy khác đã dùng phiên bản app mới hơn. Hãy tải lại trang để cập nhật app rồi đồng bộ lại.' : 'Dữ liệu đồng bộ không đúng định dạng.',
+        'server',
+      );
     }
   }
 

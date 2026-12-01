@@ -211,6 +211,33 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
     expect(a.get().balance).toBe(5);
   });
 
+  it('máy chủ có dữ liệu từ phiên bản app mới hơn → báo cập nhật app, không báo sai mật khẩu, không ghi đè', async () => {
+    const { store, pc, phone } = await setup();
+    const keys = await deriveKeys(PASS, IT);
+    const row = [...store.rows.entries()][0];
+    const sealed = await seal({ ...pc.get(), schemaVersion: 999 }, keys);
+    store.rows.set(row[0], { ...row[1], ...sealed, version: row[1].version + 1 });
+    phone.set((s) => ({ ...s, balance: 1 }));
+    await phone.engine.syncNow();
+    const st = phone.engine.getStatus();
+    expect(st.kind).toBe('error');
+    expect(st.kind === 'error' && st.message).toMatch(/phiên bản app mới hơn/);
+    expect([...store.rows.values()][0].version).toBe(row[1].version + 1);
+    expect(phone.get().balance).toBe(1);
+  });
+
+  it('hai máy cùng ghi buổi dạy lúc offline → giữ đủ buổi của cả hai; không lưu sessionsDone', async () => {
+    const { pc, phone } = await setup();
+    const log = (id: string) => ({ id, itemId: 'claude', monthId: '2026-12', date: '2026-12-01', count: 1 });
+    pc.set((s) => ({ ...s, sessions: [...s.sessions, log('p1')] }));
+    phone.set((s) => ({ ...s, sessions: [...s.sessions, log('m1'), log('m2')] }));
+    await pc.engine.syncNow();
+    await phone.engine.syncNow();
+    await pc.engine.syncNow();
+    for (const d of [pc, phone]) expect(d.get().sessions.map((l) => l.id).sort()).toEqual(['m1', 'm2', 'p1']);
+    expect(JSON.stringify(pc.get())).not.toMatch(/sessionsDone/);
+  });
+
   it('mergeStates khi chưa có gốc → dùng bản máy chủ', () => {
     const r = { ...emptyState(), balance: 9 };
     expect(mergeStates(null, emptyState(), r)).toBe(r);

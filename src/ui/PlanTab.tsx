@@ -187,7 +187,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<PlanViewOptions>(DEFAULT_VIEW);
   const filtered = isFiltered(view);
-  const counts = tagCounts(items, groups, view.query);
+  // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Quỹ & Đầu tư không bị lọc).
+  const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups, view.query);
   let shownTotal = 0;
 
   const rem = items.find((i) => i.isRemainder);
@@ -247,7 +248,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
           return (
             <section class={'folder' + (open ? ' open' : '')} key={g.id} aria-label={g.name}>
               <div class="folder-head">
-                <button class="folder-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}>
+                <button class="folder-toggle" aria-expanded={open} aria-controls={bodyId} aria-disabled={filtered || undefined} onClick={() => !filtered && setCollapsed((c) => ({ ...c, [g.id]: open }))}>
                   <span class={'folder-icon ' + section} aria-hidden="true">
                     <IconFolder />
                   </span>
@@ -261,7 +262,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                     <IconChevron size={18} />
                   </span>
                 </button>
-                <button class="folder-act" aria-label={`Sửa thư mục ${g.name}`} onClick={() => setGroupEdit({ mode: 'edit', group: g, count: xs.length, last: gs.length <= 1 })}>
+                <button class="folder-act" aria-label={`Sửa thư mục ${g.name}`} onClick={() => setGroupEdit({ mode: 'edit', group: g, count: allOf(g), last: gs.length <= 1 })}>
                   <IconPencil />
                 </button>
               </div>
@@ -387,7 +388,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               ))}
           </div>
           {filtered && (
-            <button type="button" class="text-btn" style={{ minHeight: '36px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
+            <button type="button" class="text-btn" style={{ minHeight: '44px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
               Xoá bộ lọc
             </button>
           )}

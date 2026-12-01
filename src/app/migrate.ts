@@ -187,6 +187,13 @@ function v3to4(r: Record<string, unknown>): Record<string, unknown> {
   return { ...r, months, sessions: [], schemaVersion: 4 };
 }
 
+/** Dữ liệu do phiên bản app mới hơn ghi ra (schemaVersion lớn hơn bản này hiểu). */
+export class NewerSchemaError extends Error {
+  constructor() {
+    super('File sao lưu từ phiên bản app mới hơn. Hãy cập nhật app.');
+  }
+}
+
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */
 export function migrate(raw: unknown): AppState {
   const base = emptyState();
@@ -194,7 +201,7 @@ export function migrate(raw: unknown): AppState {
   if (!isObj(raw)) throw new Error('Dữ liệu không đúng định dạng.');
   const v = raw.schemaVersion;
   if (typeof v !== 'number' || v < 1) throw new Error('File sao lưu không đúng định dạng.');
-  if (v > SCHEMA_VERSION) throw new Error('File sao lưu từ phiên bản app mới hơn. Hãy cập nhật app.');
+  if (v > SCHEMA_VERSION) throw new NewerSchemaError();
   let r: Record<string, unknown> = raw;
   if (v < 2) r = v1to2(r);
   if (v < 3) r = v2to3(r);

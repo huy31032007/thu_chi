@@ -1734,6 +1734,7 @@ h1[tabindex='-1']:focus {
   color: var(--label);
 }
 .plan-tools .chip {
+  min-height: 44px;
   background: var(--surface);
   border: 1px solid var(--line);
   display: inline-flex;

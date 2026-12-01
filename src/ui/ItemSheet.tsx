@@ -3,7 +3,7 @@ import { WEEKDAY_LONG, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { composeSource, groupIdOf } from '../core/plan';
 import type { DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
-import { sessionsDoneMap } from '../core/sessions';
+import { MAX_SESSIONS_PER_ITEM, sessionsDoneMap } from '../core/sessions';
 import { addSession, monthGroups, removeSession, today, updateItem, type AppState } from '../app/state';
 import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
@@ -144,7 +144,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
                   −
                 </button>
                 <output aria-live="polite">{done}</output>
-                <button type="button" aria-label="Ghi thêm 1 buổi" onClick={() => addSession(item.id, item.label, month, today())}>
+                <button type="button" aria-label="Ghi thêm 1 buổi" disabled={done >= MAX_SESSIONS_PER_ITEM} onClick={() => addSession(item.id, item.label, month, today())}>
                   +
                 </button>
               </span>

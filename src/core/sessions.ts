@@ -45,6 +45,22 @@ export function earnedOf(it: Pick<PlanItem, 'unitAmount' | 'sessionsDone' | 'byS
   return it.bySession ? it.unitAmount * (it.sessionsDone ?? 0) : 0;
 }
 
+/**
+ * Đổi itemId của các buổi trong tháng `monthId` theo bảng `idMap` (id cũ → id mới).
+ * Dùng khi chép kế hoạch tháng trước sang: buổi đã ghi trên kế hoạch mượn của tháng trước đi theo khoản mới.
+ * Không có gì đổi thì trả lại đúng mảng cũ.
+ */
+export function remapSessions(logs: SessionLog[], monthId: MonthId, idMap: Readonly<Record<string, string>>): SessionLog[] {
+  let changed = false;
+  const out = logs.map((l) => {
+    const to = l.monthId === monthId ? idMap[l.itemId] : undefined;
+    if (!to || to === l.itemId) return l;
+    changed = true;
+    return { ...l, itemId: to };
+  });
+  return changed ? out : logs;
+}
+
 /** Bỏ 1 buổi gần nhất của khoản trong tháng (giảm `count` hoặc xoá bản ghi). Trả về mảng mới. */
 export function removeLatestSession(logs: readonly SessionLog[], itemId: string, monthId: MonthId): SessionLog[] {
   let idx = -1;
