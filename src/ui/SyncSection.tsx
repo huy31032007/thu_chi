@@ -24,7 +24,7 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
   const [step, setStep] = useState<Step>({ kind: 'form' });
   const [confirmOff, setConfirmOff] = useState(false);
 
-  const localEmpty = Object.values(s.months).every((m) => !m.items.length) && !s.ledger.length && !s.students.length && !s.teachSessions.length;
+  const localEmpty = Object.values(s.months).every((m) => !m.items.length) && !s.ledger.length && !s.entries.length;
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

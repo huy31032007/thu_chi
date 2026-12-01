@@ -35,28 +35,28 @@ src/core/            TypeScript thuần, không phụ thuộc UI (dùng lại đ
   ledger.ts          chi nhanh, đối soát số dư, ngân sách linh hoạt (phong bì, không trừ kép)
   autopay.ts         cảnh báo thẻ tự trừ 3 ngày tới (gồm đệm tỷ giá USD)
   deficit.ts         gợi ý gỡ hụt: cắt theo thứ tự hoặc dời khoản không bắt buộc (tối đa 2 cách)
-  rollover.ts        chốt tháng: thu/chi thực tế, phần dư, đề xuất chia quỹ/chứng khoán
+  rollover.ts        chốt tháng: thu/chi thực tế, phần dư, đề xuất chuyển phần dư sang chứng khoán
   parser/expr.ts     tính biểu thức: hậu tố k/tr/củ/đ, 1tr6, 1.375, ×, + − /, ngoặc (shunting-yard, không eval)
   parser/line.ts     tách nhãn + số tiền, viết tắt (ngy → Người yêu)
   parser/note.ts     dán nguyên ghi chú Notes → kế hoạch 3 nhóm, bỏ dòng tổng
   classify.ts        đoán ưu tiên P0–P3, nhóm cắt, ngày VÍ DỤ
-  engine.ts          ngân sách tháng: thu/chi/phần còn lại/khoản hứng dư, chia đôi quỹ dự phòng, cắt khi hụt
+  engine.ts          ngân sách tháng: thu/chi/phần còn lại/khoản hứng dư, phần dư về chứng khoán, cắt khi hụt
   cashflow.ts        lần phát sinh theo ngày, dự phóng số dư (Bình thường/Thận trọng),
                      tiêu được hôm nay, phát hiện ngày hụt, chia khoản tiền vừa nhận
 src/app/             state bất biến + undo, migrate.ts (schema v1→v2), derive.ts (memo), IndexedDB, sao lưu, .ics
-src/ui/              Preact: 4 tab (Hôm nay, Kế hoạch, Đi dạy, Lịch) + bảng trượt
+src/ui/              Preact: 3 tab (Hôm nay, Kế hoạch, Lịch) + bảng trượt
 tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 3.7h
 ```
 
 ## Cách tính chính
 
-- **Ngân sách** (`computeMonth`): thu 4.840k − chi 2.720k = còn lại 2.120k; trừ đi chơi 500k, người yêu 1.000k → khoản hứng dư 620k, chia 310k quỹ dự phòng / 310k chứng khoán cho tới khi quỹ đủ 1 tháng chi cố định. Khi thiếu: cắt chứng khoán → người yêu → đi chơi (đổi được trong Cài đặt); khoản bắt buộc và xăng không bị cắt.
-- **Tiêu được hôm nay** (`safeToSpend`): số tiền lớn nhất tiêu được hôm nay mà không ngày nào sau đó (trong 45 ngày, chế độ Thận trọng) tụt dưới **mức giữ lại**. Tương đương spec 3.7d: số dư − tiền giữ cho khoản bắt buộc/thiết yếu tới kỳ thu kế tiếp − mức giữ lại.
+- **Ngân sách** (`computeMonth`): thu 4.840k − chi 2.720k = còn lại 2.120k; trừ đi chơi 500k, người yêu 1.000k → khoản hứng dư 620k, toàn bộ về chứng khoán. Khi thiếu: cắt chứng khoán → người yêu → đi chơi (đổi được trong Cài đặt); khoản bắt buộc và xăng không bị cắt.
+- **Tiêu được hôm nay** (`safeToSpend`): số tiền lớn nhất tiêu được hôm nay mà không ngày nào sau đó (trong 45 ngày, chế độ Thận trọng) tụt dưới **mức giữ lại**. Chỉ trừ khoản chi đã đến hạn (đến kỳ thu kế tiếp), không trừ phần dư dự kiến hay quỹ nào khác: số dư − khoản đến hạn − mức giữ lại.
 - **Thận trọng**: tiền vào tính theo ngày về muộn nhất (ngày dự kiến + số ngày có thể trễ), trong cùng ngày trừ tiền ra trước.
-- **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → quỹ dự phòng → khoản linh hoạt theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
-- **Ghi chép**: kế hoạch + đánh dấu đã trả/đã nhận, cộng thêm **Chi nhanh** (`cafe 45k`) và **Đối soát số dư**. Mọi thay đổi số dư là một bút toán; tick "Quỹ dự phòng"/"Chứng khoán" trong bảng chia là bút toán chuyển ra khỏi ví chi tiêu.
+- **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → khoản linh hoạt theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
+- **Ghi chép**: kế hoạch + đánh dấu đã trả/đã nhận, cộng thêm **Chi nhanh** (`cafe 45k`) và **Đối soát số dư**. Mọi thay đổi số dư là một bút toán; tick "Chứng khoán" trong bảng chia là bút toán chuyển ra khỏi ví chi tiêu.
 - **Ngân sách linh hoạt (phong bì)**: tiền chia vào Đi chơi/Người yêu được giữ riêng và trừ khỏi Tiêu được. Chi nhanh gắn ngân sách → số dư và tiền giữ cùng giảm → Tiêu được không đổi. Chi đột xuất → Tiêu được giảm ngay.
-- **Đi dạy** (tab thứ 3): quản lý theo từng học sinh, hồ sơ gồm tên và mức thu cố định mỗi buổi. Buổi dạy không theo lịch cố định: bấm **+1** để ghi hôm nay (1 thao tác, cả ở tab Hôm nay), hoặc mở học sinh để thêm buổi theo ngày bất kỳ (dạy bù, học thêm) kèm ghi chú. Tiền = số buổi × đơn giá, tổng hợp theo tháng. Mỗi buổi là "Chưa thu" hoặc "Đã thu" để theo dõi công nợ; bấm **Đã thu** để thu các buổi đã chọn: tiền vào số dư và mở bảng chia tiền. Có thể hoàn lại một lần thu (số dư trả lại, các buổi về Chưa thu). Đổi đơn giá chỉ áp cho buổi chưa thu.
+- **Khoản thu theo buổi** (dạy kèm, dạy thêm…): mỗi khoản thu trong Kế hoạch có thể ghi **từng buổi** (ngày, số tiền nhận được, ghi chú; thêm nhanh chỉ cần số tiền). Tổng khoản = tổng các buổi. Mỗi buổi có ô tích **đã nhận**: tích thì tiền cộng vào số dư, bỏ tích thì trả lại; hoặc bật **Nhận tiền luôn** khi thêm. Khoản thu không có buổi cũng có ô tích đã nhận ngay trong Kế hoạch. Tab Hôm nay có thẻ **Buổi trong tháng** với nút **+ buổi** để ghi nhanh. Không còn tab Đi dạy riêng và không còn Quỹ dự phòng.
 - **Đi học** (khoản chi theo buổi trong Kế hoạch): bật "Tính theo buổi" ở khoản chi, mỗi lần bấm +1 tiền chi tự tăng.
 - **Hoàn tác**: mọi thao tác có toast Hoàn tác 5 giây.
 

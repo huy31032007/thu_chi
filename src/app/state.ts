@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { splitInflow, waitingText, type Occurrence } from '../core/cashflow';
+import { safeAfterForecast, splitInflow, waitingText, type Occurrence } from '../core/cashflow';
 import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
 import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
@@ -9,9 +9,8 @@ import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
 import { entryLedgerId, makeEntry, validateEntry } from '../core/entries';
-import { applyPayment, changeRate, makePayment, makeStudent, makeTeachSession, normalizeName, planCollect, revertPayment, validateStudent } from '../core/teaching';
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
-import type { LedgerEntry, PlanGroup, PlanItem, Section, TeachSession, WalletTag } from '../core/types';
+import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, NewerSchemaError, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
@@ -149,20 +148,17 @@ function addEntry(s: AppState, e: LedgerEntry): AppState {
     ...s,
     ledger: [...s.ledger, e],
     balance: s.balance + balanceEffect(e),
-    bufferSaved: e.kind === 'transfer' && e.target === 'buffer' ? s.bufferSaved + e.amount : s.bufferSaved,
   };
 }
 
 function removeEntries(s: AppState, pred: (e: LedgerEntry) => boolean): AppState {
   let balance = s.balance;
-  let bufferSaved = s.bufferSaved;
   const ledger = s.ledger.filter((e) => {
     if (!pred(e)) return true;
     balance -= balanceEffect(e);
-    if (e.kind === 'transfer' && e.target === 'buffer') bufferSaved -= e.amount;
     return false;
   });
-  return ledger.length === s.ledger.length ? s : { ...s, ledger, balance, bufferSaved };
+  return ledger.length === s.ledger.length ? s : { ...s, ledger, balance };
 }
 
 // ───────────── Kế hoạch ─────────────
@@ -476,9 +472,6 @@ function extraOccurrence(entryId: string, label: string, amount: number, t: ISOD
 export function unreceiveExtra(occId: string) {
   const sp = state.splits[occId];
   if (!sp?.extraEntryId) return;
-  // Tiền về từ một lần thu tiền dạy: hoàn lại cả lần thu để các buổi trở về "Chưa thu".
-  const pay = state.teachPayments.find((p) => p.entryId === sp.extraEntryId);
-  if (pay) return void revertTeachPayment(pay.id);
   commit(`Đã bỏ ${sp.label}.`, (st) => dropSplit(st, occId));
 }
 
@@ -495,21 +488,46 @@ function findItem(m: MonthId, id: string): PlanItem | undefined {
   return effectiveItemsOf(m).find((i) => i.id === id);
 }
 
-/** Thêm một buổi con (chưa nhận) cho khoản thu. Số tiền hiểu như Math Notes ("160", "150k", "1tr2"). */
-export function addItemEntry(itemId: string, m: MonthId, t: ISODate, amountText: string, opts: { date?: ISODate; note?: string } = {}): EntryResult {
+/** Khoản đã có lần "đã nhận cả tháng" (đường `status` cũ) trong tháng m? Khi đó không thêm được buổi con (tránh đếm đôi). */
+function hasMonthStatusDone(s: AppState, m: MonthId, itemId: string): boolean {
+  const prefix = `${m}:${itemId}:`;
+  return Object.entries(s.status).some(([k, v]) => k.startsWith(prefix) && v?.state === 'done');
+}
+
+/**
+ * Thêm một buổi con cho khoản thu. Số tiền hiểu như Math Notes ("160", "150k", "1tr2").
+ * `received: true` = thêm buổi VÀ tích đã nhận trong một bước hoàn tác (ngày nhận = `t`).
+ */
+export function addItemEntry(
+  itemId: string,
+  m: MonthId,
+  t: ISODate,
+  amountText: string,
+  opts: { date?: ISODate; note?: string; received?: boolean } = {},
+): EntryResult {
   const it = findItem(m, itemId);
   if (!it || it.section !== 'income') return { ok: false, field: 'amount', message: 'Không tìm thấy khoản thu' };
+  if (hasMonthStatusDone(state, m, itemId)) {
+    return { ok: false, field: 'amount', message: 'Khoản này đã đánh dấu đã nhận cả tháng. Bỏ tích trước khi thêm từng buổi.' };
+  }
   const date = opts.date ?? entryDate(m, t);
   const amt = parseAmount(amountText);
   const err = validateEntry(date, amt.ok ? amt.amount : null);
   if (err || !amt.ok) return { ok: false, field: !isValidISO(date) ? 'date' : 'amount', message: amt.ok ? (err as string) : amt.message };
-  const e = makeEntry(newId(), itemId, m, date, amt.amount, opts.note);
-  commit(`Đã thêm buổi ${it.label}.`, (st) => ({
-    ...st,
-    entries: [...st.entries, e],
-    // Khoản đã có buổi con thì hiện nút "+ buổi" nhanh ở Hôm nay và chép sang tháng sau.
-    months: markTracks(st.months, itemId),
-  }));
+  let e = makeEntry(newId(), itemId, m, date, amt.amount, opts.note);
+  if (opts.received) e = { ...e, received: true, receivedAt: t };
+  const ent = e;
+  commit(opts.received ? `Đã nhận ${it.label}.` : `Đã thêm buổi ${it.label}.`, (st) => {
+    const next: AppState = {
+      ...st,
+      entries: [...st.entries, ent],
+      // Khoản đã có buổi con thì hiện nút "+ buổi" nhanh ở Hôm nay và chép sang tháng sau.
+      months: markTracks(st.months, itemId),
+    };
+    return ent.received
+      ? addEntry(next, { kind: 'income', id: entryLedgerId(ent.id), date: t, monthId: monthOf(t), amount: ent.amount, label: it.label })
+      : next;
+  });
   return { ok: true };
 }
 
@@ -622,151 +640,6 @@ export function toggleItemReceived(itemId: string, m: MonthId, t: ISODate): bool
   return true;
 }
 
-// ───────────── Đi dạy ─────────────
-
-type FieldResult = { ok: true } | { ok: false; field: 'name' | 'rate' | 'date'; message: string };
-
-/** Lỗi nhập học sinh thuộc ô tên hay ô đơn giá (theo nội dung thông báo của validateStudent). */
-function fieldOfError(message: string): 'name' | 'rate' {
-  return /^(Nhập tên|Tên tối đa)/.test(message) ? 'name' : 'rate';
-}
-
-function parseRate(text: string): number | null {
-  const r = parseAmount(text);
-  return r.ok ? r.amount : null;
-}
-
-export function addStudent(name: string, rateText: string, t: ISODate): FieldResult {
-  const rate = parseRate(rateText);
-  const err = validateStudent(name, rate);
-  if (err) return { ok: false, field: fieldOfError(err), message: err };
-  if (state.students.some((x) => !x.archived && normalizeName(x.name).toLowerCase() === normalizeName(name).toLowerCase())) {
-    return { ok: false, field: 'name', message: 'Đã có học sinh tên này' };
-  }
-  const st = makeStudent(newId(), name, rate as number, t);
-  commit(`Đã thêm học sinh ${st.name}.`, (s) => ({ ...s, students: [...s.students, st] }));
-  return { ok: true };
-}
-
-/** Sửa tên / đơn giá / ẩn. Đổi đơn giá: các buổi chưa thu theo giá mới, buổi đã thu giữ nguyên. */
-export function updateStudent(id: string, patch: { name?: string; rateText?: string; archived?: boolean }): FieldResult {
-  const cur = state.students.find((x) => x.id === id);
-  if (!cur) return { ok: false, field: 'name', message: 'Không tìm thấy học sinh' };
-  const name = patch.name ?? cur.name;
-  const rate = patch.rateText !== undefined ? parseRate(patch.rateText) : cur.rate;
-  const err = validateStudent(name, rate);
-  if (err) return { ok: false, field: fieldOfError(err), message: err };
-  const dup = state.students.some((x) => x.id !== id && !x.archived && normalizeName(x.name).toLowerCase() === normalizeName(name).toLowerCase());
-  if (dup && !(patch.archived ?? cur.archived)) return { ok: false, field: 'name', message: 'Đã có học sinh tên này' };
-  const label = patch.archived === true ? `Đã ẩn học sinh ${cur.name}.` : patch.archived === false ? `Đã hiện lại học sinh ${cur.name}.` : 'Đã lưu học sinh.';
-  commit(label, (s) => ({
-    ...s,
-    students: s.students.map((x) => (x.id === id ? { ...x, name: normalizeName(name), rate: rate as number, archived: patch.archived ?? x.archived } : x)),
-    teachSessions: changeRate(s.teachSessions, id, rate as number) as TeachSession[],
-  }));
-  return { ok: true };
-}
-
-/** Xoá học sinh khi chưa từng thu tiền (xoá luôn các buổi chưa thu). Đã có lần thu thì chỉ ẩn được. */
-export function deleteStudent(id: string): boolean {
-  const cur = state.students.find((x) => x.id === id);
-  if (!cur || state.teachPayments.some((p) => p.studentId === id)) return false;
-  commit(`Đã xoá học sinh ${cur.name}.`, (s) => ({
-    ...s,
-    students: s.students.filter((x) => x.id !== id),
-    teachSessions: s.teachSessions.filter((x) => x.studentId !== id),
-  }));
-  return true;
-}
-
-/** Chấm 1 buổi dạy (mặc định hôm nay). Dạy bù/dạy thêm: truyền ngày khác và ghi chú. */
-export function addTeachSession(studentId: string, t: ISODate, date: ISODate = t, note?: string): FieldResult {
-  const st = state.students.find((x) => x.id === studentId);
-  if (!st) return { ok: false, field: 'name', message: 'Không tìm thấy học sinh' };
-  if (!isValidISO(date)) return { ok: false, field: 'date', message: 'Ngày không hợp lệ' };
-  const ss = makeTeachSession(newId(), st, date, note);
-  commit(`Đã ghi 1 buổi ${st.name}.`, (s) => ({ ...s, teachSessions: [...s.teachSessions, ss] }));
-  return { ok: true };
-}
-
-/** Sửa ngày / ghi chú của một buổi (không đổi đơn giá, không sửa buổi đã thu). */
-export function updateTeachSession(id: string, patch: { date?: ISODate; note?: string }): FieldResult {
-  const cur = state.teachSessions.find((x) => x.id === id);
-  if (!cur) return { ok: false, field: 'date', message: 'Không tìm thấy buổi dạy' };
-  if (cur.paymentId) return { ok: false, field: 'date', message: 'Buổi đã thu tiền: hoàn lại lần thu trước khi sửa' };
-  if (patch.date !== undefined && !isValidISO(patch.date)) return { ok: false, field: 'date', message: 'Ngày không hợp lệ' };
-  const note = patch.note !== undefined ? patch.note.replace(/\s+/g, ' ').trim().slice(0, 200) : cur.note;
-  commit('Đã lưu buổi dạy.', (s) => ({
-    ...s,
-    teachSessions: s.teachSessions.map((x) => {
-      if (x.id !== id) return x;
-      const { note: _n, ...rest } = x;
-      void _n;
-      return { ...rest, date: patch.date ?? x.date, ...(note ? { note } : {}) };
-    }),
-  }));
-  return { ok: true };
-}
-
-/** Xoá một buổi dạy chưa thu. Trả false nếu buổi đã thu tiền. */
-export function deleteTeachSession(id: string): boolean {
-  const cur = state.teachSessions.find((x) => x.id === id);
-  if (!cur || cur.paymentId) return false;
-  const who = state.students.find((x) => x.id === cur.studentId)?.name ?? '';
-  commit(`Đã xoá 1 buổi ${who}.`.replace('  ', ' '), (s) => ({ ...s, teachSessions: s.teachSessions.filter((x) => x.id !== id) }));
-  return true;
-}
-
-/**
- * Thu tiền các buổi đã chọn: đánh dấu "Đã thu", ghi bút toán tiền vào số dư, tạo bảng chia tiền.
- * Trả về id bảng chia (để UI mở) hoặc lỗi.
- */
-export function collectTeaching(studentId: string, sessionIds: readonly string[], t: ISODate): { ok: true; splitId: string } | { ok: false; message: string } {
-  const st = state.students.find((x) => x.id === studentId);
-  if (!st) return { ok: false, message: 'Không tìm thấy học sinh' };
-  const plan = planCollect(state.teachSessions, studentId, sessionIds);
-  if (!plan.ok) return plan;
-  const entryId = newId();
-  const label = `Đi dạy · ${st.name}`;
-  const entry = { kind: 'income' as const, id: entryId, date: t, monthId: monthOf(t), amount: plan.amount, label };
-  const pay = makePayment(newId(), studentId, t, plan, entryId);
-  const occ = extraOccurrence(entryId, label, plan.amount, t);
-  commit(`Đã thu tiền ${st.name} (${plan.ids.length} buổi).`, (s) => {
-    const next: AppState = {
-      ...addEntry(s, entry),
-      teachSessions: applyPayment(s.teachSessions, pay),
-      teachPayments: [...s.teachPayments, pay],
-    };
-    return buildSplit(next, occ, plan.amount, s.balance, t, entryId);
-  });
-  return { ok: true, splitId: occ.id };
-}
-
-/** Hoàn lại một lần thu: các buổi về "Chưa thu", bút toán tiền vào và bảng chia bị gỡ, số dư trả lại. */
-export function revertTeachPayment(paymentId: string): boolean {
-  const pay = state.teachPayments.find((p) => p.id === paymentId);
-  if (!pay) return false;
-  const who = state.students.find((x) => x.id === pay.studentId)?.name ?? '';
-  commit(`Đã hoàn lại lần thu ${who}.`.replace('  ', ' '), (s) => {
-    // dropSplit chỉ gỡ khi còn bảng chia; luôn gỡ bút toán để số dư đúng.
-    let dropped = pay.entryId ? removeEntries(dropSplit(s, `extra:${pay.entryId}`), (e) => e.id === pay.entryId) : s;
-    // Lần thu chuyển từ bản cũ: tiền vào qua "đã nhận" của khoản thu theo buổi → bỏ đánh dấu đó (như toggleOccurrence).
-    for (const occId of pay.legacyOccIds ?? []) {
-      const cur = dropped.status[occId];
-      if (!cur) continue;
-      const status = { ...dropped.status };
-      delete status[occId];
-      dropped = dropSplit({ ...dropped, status, balance: dropped.balance - (cur.state === 'done' ? (cur.amount ?? 0) : 0) }, occId);
-    }
-    return {
-      ...dropped,
-      teachSessions: revertPayment(s.teachSessions, paymentId) as TeachSession[],
-      teachPayments: s.teachPayments.filter((p) => p.id !== paymentId),
-    };
-  });
-  return true;
-}
-
 /** Sửa số tiền thật đã nhận (vd dạy ít buổi) → tính lại bảng chia. */
 export function setReceivedAmount(occ: Occurrence, amount: number, t: ISODate) {
   const cur = state.status[occ.id];
@@ -779,7 +652,7 @@ export function setReceivedAmount(occ: Occurrence, amount: number, t: ISODate) {
   });
 }
 
-/** Đánh dấu đã chuyển một dòng trong bảng chia. Quỹ dự phòng / chứng khoán = chuyển ra khỏi ví chi tiêu. */
+/** Đánh dấu đã chuyển một dòng trong bảng chia. Chứng khoán = chuyển ra khỏi ví chi tiêu. */
 export function toggleSplitRow(occId: string, key: string, t: ISODate) {
   const sp = state.splits[occId];
   const row = sp?.rows.find((r) => r.key === key);
@@ -789,9 +662,9 @@ export function toggleSplitRow(occId: string, key: string, t: ISODate) {
   commit(on ? `Đã chuyển ${row.label}.` : null, (st) => {
     const done = on ? [...sp.done, key] : sp.done.filter((k) => k !== key);
     let next: AppState = { ...st, splits: { ...st.splits, [occId]: { ...sp, done } } };
-    if (row.kind === 'buffer' || row.kind === 'stocks') {
+    if (row.kind === 'stocks') {
       next = on
-        ? addEntry(next, { kind: 'transfer', id: entryId, date: t, monthId: sp.monthId, target: row.kind, amount: row.amount })
+        ? addEntry(next, { kind: 'transfer', id: entryId, date: t, monthId: sp.monthId, target: 'stocks', amount: row.amount })
         : removeEntries(next, (e) => e.id === entryId);
     }
     return next;
@@ -858,26 +731,8 @@ export function monthClose(m: MonthId, t: ISODate) {
     status: s.status,
     ledger: s.ledger,
     summary: summaryOf(s, m),
-    bufferSaved: s.bufferSaved,
-    bufferPct: s.settings.bufferPct,
-    maxTransferable: Math.max(0, v.sts.safe),
-    otherIncome: legacyTeachIncome(s, m),
+    maxTransferable: Math.max(0, safeAfterForecast(v.days, s.balance, s.settings.floor, v.held).safe),
   });
-}
-
-/**
- * Tiền dạy đã nhận ở bản cũ (đánh dấu "đã nhận" khoản thu theo buổi) trong tháng m. Khoản đó đã bị migration v5
- * gỡ khỏi kế hoạch nên không còn trong lần phát sinh của tháng; không cộng thì "Thu thực tế" khi chốt tháng thiếu.
- */
-function legacyTeachIncome(s: AppState, m: MonthId): number {
-  let sum = 0;
-  for (const p of s.teachPayments) {
-    for (const occId of p.legacyOccIds ?? []) {
-      const st = s.status[occId];
-      if (occId.startsWith(`${m}:`) && st?.state === 'done') sum += st.amount ?? 0;
-    }
-  }
-  return sum;
 }
 
 export function applyMonthClose(m: MonthId, t: ISODate, choice: 'split' | 'carry') {
@@ -886,8 +741,6 @@ export function applyMonthClose(m: MonthId, t: ISODate, choice: 'split' | 'carry
     if (st.closedMonths[m]) return st; // đã chốt (vd bấm hai lần) → không chuyển tiền lần nữa
     let next = st;
     if (choice === 'split') {
-      if (c.suggestion.buffer > 0)
-        next = addEntry(next, { kind: 'transfer', id: `close:${m}:buffer`, date: t, monthId: m, target: 'buffer', amount: c.suggestion.buffer, note: 'chốt tháng' });
       if (c.suggestion.stocks > 0)
         next = addEntry(next, { kind: 'transfer', id: `close:${m}:stocks`, date: t, monthId: m, target: 'stocks', amount: c.suggestion.stocks, note: 'chốt tháng' });
     }
@@ -895,14 +748,10 @@ export function applyMonthClose(m: MonthId, t: ISODate, choice: 'split' | 'carry
       ...next,
       closedMonths: {
         ...next.closedMonths,
-        [m]: { at: t, choice, leftover: c.leftover, buffer: choice === 'split' ? c.suggestion.buffer : 0, stocks: choice === 'split' ? c.suggestion.stocks : 0 },
+        [m]: { at: t, choice, leftover: c.leftover, stocks: choice === 'split' ? c.suggestion.stocks : 0 },
       },
     };
   });
-}
-
-export function setBufferSaved(amount: number) {
-  commit(null, (st) => ({ ...st, bufferSaved: amount }));
 }
 
 export function updateSettings(patch: Partial<Settings>) {

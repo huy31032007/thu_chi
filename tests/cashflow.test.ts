@@ -5,6 +5,7 @@ import {
   forecast,
   generateOccurrences,
   lateIncomes,
+  safeAfterForecast,
   safeToSpend,
   splitInflow,
   waitingText,
@@ -87,7 +88,7 @@ describe('forecast — bảng ví dụ 3.7h (bắt đầu 300k)', () => {
   });
 
   it('tiêu được hôm nay âm = thiếu 300k (cần giữ lại từ tháng trước)', () => {
-    const r = safeToSpend(days, 300 * K, 0);
+    const r = safeAfterForecast(days, 300 * K, 0);
     expect(r.safe).toBe(-300 * K);
     expect(r.bindingDate).toBe('2026-12-02');
   });
@@ -101,7 +102,7 @@ describe('forecast — chế độ Thận trọng', () => {
     expect(d8.min / K).toBe(2210);
     expect(d8.end / K).toBe(3810);
     // Tiêu được = 2.900 − (600 + 90) − 200 = 2.010k (spec 3.7d)
-    const r = safeToSpend(days, 2900 * K, 200 * K);
+    const r = safeAfterForecast(days, 2900 * K, 200 * K);
     expect(r.safe / K).toBe(2010);
     expect(r.reserved / K).toBe(690);
   });
@@ -110,7 +111,7 @@ describe('forecast — chế độ Thận trọng', () => {
     const claude = occ.find((o) => o.label === 'claude')!;
     const status: StatusMap = { [claude.id]: { state: 'done' } };
     const days = forecast({ balance: 2300 * K, today: '2026-12-03', occurrences: occ, status, mode: 'safe', days: 29, floor: 200 * K });
-    expect(safeToSpend(days, 2300 * K, 200 * K).safe / K).toBe(2010);
+    expect(safeAfterForecast(days, 2300 * K, 200 * K).safe / K).toBe(2010);
   });
 
   it('cảnh báo: ngày 10 thiếu nếu tiền bố cho về muộn', () => {
@@ -155,10 +156,10 @@ describe('splitInflow — chia tiền bố cho 1.600k (màn Chia khoản tiền)
       ['xăng', 100],
     ]);
     expect(r.leftover).toBe(0);
-    expect(waitingText(r)).toBe('Chứng khoán, quỹ dự phòng, đi chơi unc và người yêu chờ đến khi nhận tiền đi làm ngày 18.');
+    expect(waitingText(r)).toBe('Chứng khoán, đi chơi unc và người yêu chờ đến khi nhận tiền đi làm ngày 18.');
   });
 
-  it('khoản thu cuối tháng (dạy thêm ngày 30): nạp quỹ, linh hoạt rồi chứng khoán', () => {
+  it('khoản thu cuối tháng (dạy thêm ngày 30): linh hoạt rồi chứng khoán', () => {
     const allDone: StatusMap = {};
     for (const o of occ) if (o.monthId === '2026-12' && o.label !== 'dạy thêm 2') allDone[o.id] = { state: 'done' };
     const d2 = occ.find((o) => o.label === 'dạy thêm 2' && o.monthId === '2026-12')!;
@@ -171,8 +172,8 @@ describe('splitInflow — chia tiền bố cho 1.600k (màn Chia khoản tiền)
     const byKey = Object.fromEntries(r.rows.map((x) => [x.kind === 'alloc' ? x.label : x.key, x.amount / K]));
     expect(byKey['bill:' + items.find((i) => i.label === 'xăng')!.id]).toBe(130);
     expect(byKey['bill:' + items.find((i) => i.label === 'icloud')!.id]).toBe(90);
-    expect(byKey['buffer']).toBe(310);
-    expect(byKey['Đi chơi unc'] + byKey['Người yêu']).toBe(1070);
+    expect(byKey['buffer']).toBeUndefined();
+    expect(byKey['Đi chơi unc'] + byKey['Người yêu']).toBe(1380); // 1.600 − 130 − 90: linh hoạt hút hết, chứng khoán chờ
     expect(byKey['stocks']).toBeUndefined();
   });
 });
@@ -197,5 +198,42 @@ describe('Thận trọng: cùng ngày có cả thu lẫn chi', () => {
     const bo = occ.find((o) => o.label === 'bố cho')!;
     const moved = applyOverrides(occ, { [bo.id]: '2026-12-12' }).find((o) => o.id === bo.id)!;
     expect([moved.expected, moved.latest, moved.moved]).toEqual(['2026-12-12', '2026-12-15', true]);
+  });
+});
+
+describe('safeToSpend — chỉ trừ khoản chi đã đến hạn', () => {
+  const occ = generateOccurrences(plan(), '2026-12'); // claude 600k ngày 2, icloud 90k ngày 8, học phí 1.375k ngày 10, music 35k ngày 18
+  const by = (label: string) => occ.find((o) => o.label === label)!;
+
+  it('khoản hạn sau KHÔNG trừ', () => {
+    const r = safeToSpend(occ, {}, '2026-12-01', 3000 * K, 200 * K);
+    expect(r.reserved).toBe(0);
+    expect(r.safe).toBe(2800 * K);
+  });
+
+  it('khoản đến hạn hôm nay thì trừ', () => {
+    const r = safeToSpend(occ, {}, '2026-12-02', 3000 * K, 200 * K);
+    expect(r.reserved).toBe(600 * K);
+    expect(r.safe).toBe(2200 * K);
+  });
+
+  it('khoản quá hạn chưa trả thì trừ (coi như hôm nay), cộng dồn nhiều khoản', () => {
+    const r = safeToSpend(occ, {}, '2026-12-09', 3000 * K, 200 * K);
+    expect(r.reserved).toBe(690 * K); // claude + icloud
+    expect(r.safe).toBe(2110 * K);
+  });
+
+  it('khoản chi đã trả không trừ', () => {
+    const status: StatusMap = { [by('claude').id]: { state: 'done' } };
+    const r = safeToSpend(occ, status, '2026-12-09', 3000 * K, 200 * K);
+    expect(r.reserved).toBe(90 * K);
+  });
+
+  it('khoản thu chưa nhận không tính; có thể âm khi thiếu; trừ cả tiền đang giữ và đệm tỷ giá', () => {
+    const fx = occ.map((o) => (o.label === 'claude' ? { ...o, amountMax: 618 * K } : o));
+    const r = safeToSpend(fx, {}, '2026-12-02', 500 * K, 200 * K, 100 * K);
+    expect(r.reserved).toBe(618 * K);
+    expect(r.held).toBe(100 * K);
+    expect(r.safe).toBe(500 * K - 200 * K - 100 * K - 618 * K);
   });
 });

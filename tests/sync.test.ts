@@ -4,7 +4,7 @@ import { emptyState, migrate, type AppState } from '../src/app/migrate';
 import { decodeLink, encodeLink, mergeStates, SyncEngine, type SyncConfig } from '../src/app/sync';
 import { deepEqual, merge3 } from '../src/core/merge3';
 import { makePlanItem } from '../src/core/plan';
-import { applyPayment, makePayment, makeStudent, makeTeachSession, planCollect } from '../src/core/teaching';
+import { entryLedgerId, makeEntry } from '../src/core/entries';
 import { handle, type VaultRecord, type VaultStore } from '../worker/src/handler';
 
 const IT = 1000; // giảm vòng PBKDF2 cho test nhanh
@@ -242,96 +242,159 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
     expect(JSON.stringify(pc.get())).not.toMatch(/sessionsDone/);
   });
 
-  // Mô phỏng thao tác "thu tiền" của state.ts ở mức dữ liệu thuần (không đụng store toàn cục).
-  const collect = (s: AppState, studentId: string, sessionIds: string[], payId: string, date: string): AppState => {
-    const plan = planCollect(s.teachSessions, studentId, sessionIds);
-    if (!plan.ok) throw new Error(plan.message);
-    const entryId = `e-${payId}`;
-    const pay = makePayment(payId, studentId, date, plan, entryId);
-    return {
-      ...s,
-      ledger: [...s.ledger, { kind: 'income', id: entryId, date, monthId: '2026-12', amount: plan.amount, label: 'Đi dạy' }],
-      balance: s.balance + plan.amount,
-      teachSessions: applyPayment(s.teachSessions, pay),
-      teachPayments: [...s.teachPayments, pay],
-    };
+  // Mô phỏng thao tác buổi con của state.ts ở mức dữ liệu thuần (không đụng store toàn cục).
+  const IT_ID = 'dayan';
+  const teachItem = (): AppState['months'][string]['items'][number] => ({
+    ...makePlanItem({ section: 'income', sourceText: 'Dạy An', label: 'Dạy An', unitAmount: 160_000, quantity: 1, amount: 0 }, IT_ID),
+    groupId: 'thu-co-dinh',
+    dateRule: { kind: 'none' },
+    tracksEntries: true,
+  });
+  const addEntry = (s: AppState, id: string, amount: number, received = false, at = '2026-12-05'): AppState => {
+    const e = { ...makeEntry(id, IT_ID, '2026-12', '2026-12-02', amount), ...(received ? { received: true, receivedAt: at } : {}) };
+    const next = { ...s, entries: [...s.entries, e] };
+    return received
+      ? { ...next, balance: next.balance + amount, ledger: [...next.ledger, { kind: 'income', id: entryLedgerId(id), date: at, monthId: '2026-12', amount, label: 'Dạy An' }] }
+      : next;
   };
-  const withStudent = async () => {
-    const st = makeStudent('st-an', 'An', 160_000, '2026-12-01');
-    const base = { ...emptyState(), balance: 1_000_000, balanceSetAt: '2026-12-01', students: [st], teachSessions: [makeTeachSession('t0', st, '2026-12-01')] };
+  const setReceived = (s: AppState, id: string, on: boolean, at = '2026-12-05'): AppState => {
+    const e = s.entries.find((x) => x.id === id)!;
+    const lid = entryLedgerId(id);
+    if (on) {
+      if (s.ledger.some((l) => l.id === lid)) return s;
+      return {
+        ...s,
+        entries: s.entries.map((x) => (x.id === id ? { ...x, received: true, receivedAt: at } : x)),
+        balance: s.balance + e.amount,
+        ledger: [...s.ledger, { kind: 'income', id: lid, date: at, monthId: '2026-12', amount: e.amount, label: 'Dạy An' }],
+      };
+    }
+    return { ...s, entries: s.entries.map((x) => (x.id === id ? { ...x, received: false, receivedAt: undefined } : x)), balance: s.balance - e.amount, ledger: s.ledger.filter((l) => l.id !== lid) };
+  };
+  const withItem = async () => {
+    const base = {
+      ...emptyState(),
+      balance: 1_000_000,
+      balanceSetAt: '2026-12-01',
+      months: { '2026-12': { id: '2026-12', items: [teachItem()] } },
+    };
     const store = memoryStore();
-    const pc = device(store, base);
+    const pc = device(store, addEntry(base, 'e0', 160_000));
     const p1 = await pc.engine.probe(ORIGIN, PASS);
     await pc.engine.enable(ORIGIN, p1.keys, null, 'upload');
     const phone = device(store, emptyState());
     const p2 = await phone.engine.probe(ORIGIN, PASS);
     await phone.engine.enable(ORIGIN, p2.keys, p2.remote, 'download');
-    return { st, pc, phone };
+    return { pc, phone };
   };
   const settle = async (a: { engine: SyncEngine }, b: { engine: SyncEngine }) => {
     await a.engine.syncNow();
     await b.engine.syncNow();
     await a.engine.syncNow();
   };
+  const ents = (s: AppState) => s.ledger.filter((l) => l.id.startsWith('ent:')).map((l) => l.id).sort();
 
-  it('Đi dạy: hai máy thêm học sinh và ghi buổi lúc offline → giữ đủ cả hai', async () => {
-    const { st, pc, phone } = await withStudent();
-    const bao = makeStudent('st-bao', 'Bảo', 200_000, '2026-12-02');
-    pc.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-pc', st, '2026-12-03')] }));
-    phone.set((s) => ({
-      ...s,
-      students: [...s.students, bao],
-      teachSessions: [...s.teachSessions, makeTeachSession('t-ph1', st, '2026-12-04'), makeTeachSession('t-ph2', bao, '2026-12-04', 'dạy bù')],
-    }));
+  it('Buổi con: hai máy thêm buổi khác nhau lúc offline → giữ đủ cả hai, hai máy giống hệt', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => addEntry(s, 'e-pc', 100_000));
+    phone.set((s) => addEntry(addEntry(s, 'e-ph1', 120_000), 'e-ph2', 130_000));
     await settle(pc, phone);
-    for (const d of [pc, phone]) {
-      expect(d.get().students.map((x) => x.id).sort()).toEqual(['st-an', 'st-bao']);
-      expect(d.get().teachSessions.map((x) => x.id).sort()).toEqual(['t-pc', 't-ph1', 't-ph2', 't0']);
-    }
+    for (const d of [pc, phone]) expect(d.get().entries.map((e) => e.id).sort()).toEqual(['e-pc', 'e-ph1', 'e-ph2', 'e0']);
+    expect(deepEqual(pc.get(), phone.get())).toBe(true);
   });
 
-  it('Đi dạy: hai máy thu hai buổi KHÁC nhau → số dư cộng dồn đúng, mỗi buổi gắn đúng lần thu của nó', async () => {
-    const { pc, phone } = await withStudent();
-    const bao = makeStudent('st-bao', 'Bảo', 200_000, '2026-12-02'); // đơn giá khác để hai khoản cộng vào số dư khác nhau
-    pc.set((s) => ({ ...s, students: [...s.students, bao], teachSessions: [...s.teachSessions, makeTeachSession('t1', bao, '2026-12-02')] }));
-    await settle(pc, phone);
-    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-pc', '2026-12-05'));
-    phone.set((s) => collect(s, 'st-bao', ['t1'], 'pay-ph', '2026-12-05'));
-    await settle(pc, phone);
-    for (const d of [pc, phone]) {
-      const x = d.get();
-      expect(x.balance).toBe(1_000_000 + 160_000 + 200_000);
-      expect(x.teachPayments.map((p) => p.id).sort()).toEqual(['pay-pc', 'pay-ph']);
-      expect(x.ledger.filter((e) => e.kind === 'income')).toHaveLength(2);
-      expect(Object.fromEntries(x.teachSessions.map((t) => [t.id, t.paymentId]))).toEqual({ t0: 'pay-pc', t1: 'pay-ph' });
-    }
-  });
-
-  it('Đi dạy: một máy thu, máy kia thêm buổi mới → buổi mới còn "chưa thu", buổi đã thu giữ nguyên', async () => {
-    const { st, pc, phone } = await withStudent();
-    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-pc', '2026-12-05'));
-    phone.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-new', st, '2026-12-06')] }));
+  it('Buổi con: hai máy cùng tích MỘT buổi → chỉ cộng tiền một lần', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => setReceived(s, 'e0', true, '2026-12-05'));
+    phone.set((s) => setReceived(s, 'e0', true, '2026-12-06'));
     await settle(pc, phone);
     for (const d of [pc, phone]) {
       expect(d.get().balance).toBe(1_160_000);
-      const by = Object.fromEntries(d.get().teachSessions.map((t) => [t.id, t.paymentId]));
-      expect(by).toEqual({ t0: 'pay-pc', 't-new': undefined });
+      expect(ents(d.get())).toEqual(['ent:e0']);
+      expect(d.get().entries[0].received).toBe(true);
+    }
+    expect(deepEqual(pc.get(), phone.get())).toBe(true);
+  });
+
+  it('Buổi con: hai máy tích hai buổi KHÁC nhau → số dư cộng dồn đúng (+160k +200k)', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => addEntry(s, 'e1', 200_000));
+    await settle(pc, phone);
+    pc.set((s) => setReceived(s, 'e0', true));
+    phone.set((s) => setReceived(s, 'e1', true));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().balance).toBe(1_000_000 + 360_000);
+      expect(ents(d.get())).toEqual(['ent:e0', 'ent:e1']);
     }
   });
 
-  it('hai máy cùng +160k bằng hai thao tác KHÁC nhau (cùng đơn giá) → số dư +320k, không mất lần nào', async () => {
-    const { pc, phone } = await withStudent();
-    const binh = makeStudent('st-binh', 'Bình', 160_000, '2026-12-02');
-    pc.set((s) => ({ ...s, students: [...s.students, binh], teachSessions: [...s.teachSessions, makeTeachSession('t1', binh, '2026-12-02')] }));
-    await settle(pc, phone);
-    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-pc', '2026-12-05'));
-    phone.set((s) => collect(s, 'st-binh', ['t1'], 'pay-ph', '2026-12-05'));
+  it('Buổi con: máy A tích, máy B sửa số tiền → bút toán và số dư theo số tiền mới', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => setReceived(s, 'e0', true));
+    phone.set((s) => ({ ...s, entries: s.entries.map((e) => (e.id === 'e0' ? { ...e, amount: 150_000 } : e)) }));
     await settle(pc, phone);
     for (const d of [pc, phone]) {
-      expect(d.get().balance).toBe(1_000_000 + 320_000);
-      expect(d.get().teachPayments).toHaveLength(2);
+      const x = d.get();
+      expect(x.entries[0]).toMatchObject({ received: true, amount: 150_000 });
+      const l = x.ledger.find((e) => e.id === 'ent:e0');
+      expect(l).toMatchObject({ kind: 'income', amount: 150_000 });
+      expect(x.balance).toBe(1_150_000);
+    }
+  });
+
+  it('Buổi con: máy A xoá buổi đã nhận, máy B không đụng → buổi và tiền cùng mất ở cả hai', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => setReceived(s, 'e0', true));
+    await settle(pc, phone);
+    pc.set((s) => ({ ...s, entries: [], ledger: s.ledger.filter((l) => l.id !== 'ent:e0'), balance: s.balance - 160_000 }));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().entries).toEqual([]);
+      expect(ents(d.get())).toEqual([]);
+      expect(d.get().balance).toBe(1_000_000);
+    }
+  });
+
+  it('Buổi con: máy A xoá buổi đã nhận, máy B sửa ghi chú → giữ bản sửa, tiền vẫn nhất quán với buổi', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => setReceived(s, 'e0', true));
+    await settle(pc, phone);
+    pc.set((s) => ({ ...s, entries: [], ledger: s.ledger.filter((l) => l.id !== 'ent:e0'), balance: s.balance - 160_000 }));
+    phone.set((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, note: 'dạy bù' })) }));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      const x = d.get();
+      const hasEntry = x.entries.some((e) => e.id === 'e0');
+      expect(ents(x)).toEqual(hasEntry ? ['ent:e0'] : []);
+      expect(x.balance).toBe(hasEntry ? 1_160_000 : 1_000_000);
     }
     expect(deepEqual(pc.get(), phone.get())).toBe(true);
+  });
+
+  it('Buổi con: một máy tích, máy kia bỏ tích (đã nhận từ trước) → hai máy giống hệt, tiền khớp buổi', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => setReceived(s, 'e0', true));
+    await settle(pc, phone);
+    pc.set((s) => setReceived(s, 'e0', false));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().entries[0].received).toBe(false);
+      expect(ents(d.get())).toEqual([]);
+      expect(d.get().balance).toBe(1_000_000);
+    }
+  });
+
+  it('Buổi con: khoản thu bị xoá ở một máy, máy kia thêm buổi cho khoản đó → buổi mồ côi và tiền của nó bị gỡ', async () => {
+    const { pc, phone } = await withItem();
+    pc.set((s) => ({ ...s, months: { '2026-12': { id: '2026-12', items: [] } }, entries: [] }));
+    phone.set((s) => addEntry(s, 'e-late', 90_000, true));
+    await settle(pc, phone);
+    for (const d of [pc, phone]) {
+      expect(d.get().entries).toEqual([]);
+      expect(ents(d.get())).toEqual([]);
+      expect(d.get().balance).toBe(1_000_000);
+    }
   });
 
   it('hai máy cùng chi nhanh 45k (hai bút toán khác nhau) → trừ đủ 90k', async () => {
@@ -431,79 +494,19 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
     expect(pc.get().settings.floor).toBe(123_000);
   });
 
-  it('hai máy cùng chuyển quỹ dự phòng 100k (hai lần khác nhau) → quỹ +200k', async () => {
+  it('hai máy cùng chuyển chứng khoán 100k (hai lần khác nhau) → số dư −200k', async () => {
     const { pc, phone } = await setup();
     const tr = (id: string) => (s: AppState): AppState => ({
       ...s,
       balance: s.balance - 100_000,
-      bufferSaved: s.bufferSaved + 100_000,
-      ledger: [...s.ledger, { kind: 'transfer', id, date: '2026-12-01', monthId: '2026-12', target: 'buffer', amount: 100_000 }],
+      ledger: [...s.ledger, { kind: 'transfer', id, date: '2026-12-01', monthId: '2026-12', target: 'stocks', amount: 100_000 }],
     });
     pc.set(tr('b-pc'));
     phone.set(tr('b-ph'));
     await pc.engine.syncNow();
     await phone.engine.syncNow();
     await pc.engine.syncNow();
-    for (const d of [pc, phone]) {
-      expect(d.get().bufferSaved).toBe(200_000);
-      expect(d.get().balance).toBe(800_000);
-    }
-  });
-
-  it('Đi dạy: hai máy cùng thu MỘT buổi lúc offline → giữ một lần thu, gỡ lần thu kia (bút toán, bảng chia, số dư)', async () => {
-    const { pc, phone } = await withStudent();
-    pc.set((s) => collect(s, 'st-an', ['t0'], 'pay-a', '2026-12-05'));
-    // Điện thoại thu cùng buổi, có bảng chia và đã chuyển 50k vào quỹ từ bảng chia đó.
-    phone.set((s) => {
-      const x = collect(s, 'st-an', ['t0'], 'pay-b', '2026-12-06');
-      const occId = 'extra:e-pay-b';
-      return {
-        ...x,
-        balance: x.balance - 50_000,
-        bufferSaved: x.bufferSaved + 50_000,
-        ledger: [...x.ledger, { kind: 'transfer', id: `split:${occId}:buffer`, date: '2026-12-06', monthId: '2026-12', target: 'buffer', amount: 50_000 }],
-        splits: { [occId]: { inflowOccId: occId, monthId: '2026-12', label: 'Đi dạy', received: 160_000, rows: [], done: ['buffer'], waiting: null, createdAt: '2026-12-06', extraEntryId: 'e-pay-b' } },
-      };
-    });
-    await settle(pc, phone);
-    for (const d of [pc, phone]) {
-      const x = d.get();
-      expect(x.teachPayments.map((p) => p.id)).toEqual(['pay-a']); // thu sớm hơn thắng
-      expect(x.teachSessions.find((t) => t.id === 't0')?.paymentId).toBe('pay-a');
-      expect(x.ledger.map((e) => e.id)).toEqual(['e-pay-a']);
-      expect(x.splits).toEqual({});
-      expect(x.balance).toBe(1_160_000);
-      expect(x.bufferSaved).toBe(0);
-    }
-    expect(deepEqual(pc.get(), phone.get())).toBe(true);
-  });
-
-  it('Đi dạy: hai lần thu nhiều buổi chồng một buổi → lần thu thua bị hoàn trọn, buổi riêng của nó về "chưa thu"', async () => {
-    const { st, pc, phone } = await withStudent();
-    pc.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t1', st, '2026-12-02'), makeTeachSession('t2', st, '2026-12-03')] }));
-    await settle(pc, phone);
-    pc.set((s) => collect(s, 'st-an', ['t1', 't2'], 'pay-b', '2026-12-05'));
-    phone.set((s) => collect(s, 'st-an', ['t0', 't1'], 'pay-a', '2026-12-05'));
-    await settle(pc, phone);
-    for (const d of [pc, phone]) {
-      const x = d.get();
-      expect(x.teachPayments.map((p) => p.id)).toEqual(['pay-a']);
-      expect(Object.fromEntries(x.teachSessions.map((t) => [t.id, t.paymentId]))).toEqual({ t0: 'pay-a', t1: 'pay-a', t2: undefined });
-      expect(x.balance).toBe(1_000_000 + 320_000);
-      expect(x.ledger.map((e) => e.id)).toEqual(['e-pay-a']);
-    }
-    expect(deepEqual(pc.get(), phone.get())).toBe(true);
-  });
-
-  it('Đi dạy: máy này xoá học sinh, máy kia ghi buổi cho học sinh đó → giữ học sinh và buổi', async () => {
-    const { st, pc, phone } = await withStudent();
-    pc.set((s) => ({ ...s, students: [], teachSessions: [] }));
-    phone.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-new', st, '2026-12-07')] }));
-    await settle(pc, phone);
-    for (const d of [pc, phone]) {
-      expect(d.get().students.map((x) => x.id)).toEqual(['st-an']);
-      expect(d.get().teachSessions.map((x) => x.id)).toEqual(['t-new']);
-    }
+    for (const d of [pc, phone]) expect(d.get().balance).toBe(800_000);
   });
 
   it('mergeStates: đặt số dư lần đầu ở một máy + chi nhanh ở máy kia → giữ cả hai', () => {
@@ -546,12 +549,12 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
     const phone = device(store, emptyState());
     const p2 = await phone.engine.probe(ORIGIN, PASS);
     await phone.engine.enable(ORIGIN, p2.keys, p2.remote, 'download');
-    const st = phone.get().students[0];
-    phone.set((s) => ({ ...s, teachSessions: [...s.teachSessions, makeTeachSession('t-new', st, '2026-12-02')] }));
+    const itemId = phone.get().entries[0].itemId;
+    phone.set((s) => ({ ...s, entries: [...s.entries, makeEntry('t-new', itemId, '2026-12', '2026-12-02', 160_000)] }));
     await phone.engine.syncNow();
-    pc.set((s) => ({ ...s, teachSessions: s.teachSessions.filter((t) => t.id !== 'ts:l1:0') }));
+    pc.set((s) => ({ ...s, entries: s.entries.filter((t) => t.id !== 'te:ts:l1:0') }));
     await pc.engine.syncNow();
-    expect(pc.get().teachSessions.map((t) => t.id)).toEqual(['t-new']);
+    expect(pc.get().entries.map((t) => t.id)).toEqual(['t-new']);
   });
 
   it('mergeStates khi chưa có gốc → dùng bản máy chủ', () => {

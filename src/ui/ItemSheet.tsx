@@ -285,7 +285,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
         )}
 
         {section === 'allocation' && (
-          <p class="hint">Khoản này nhận phần còn lại sau Thu − Chi, chia với quỹ dự phòng tới khi quỹ đủ mục tiêu.</p>
+          <p class="hint">Khoản này nhận toàn bộ phần còn lại sau Thu − Chi.</p>
         )}
 
         <button class="btn" type="submit" disabled={!valid}>

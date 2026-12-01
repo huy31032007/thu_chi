@@ -42,6 +42,9 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
   const out: Occurrence[] = [];
   for (const it of items) {
     if (it.section === 'allocation') continue;
+    // Khoản thu có buổi con: tiền vào theo từng buổi (bút toán `ent:<id>`), không sinh lần phát sinh
+    // để khỏi đếm đôi với danh sách Sắp tới / Lịch / dự phóng.
+    if (it.section === 'income' && (it.entryCount ?? 0) > 0) continue;
     const section = it.section;
     const r = it.dateRule;
     const mk = (date: ISODate, amount: number, index: number, count: number): Occurrence => ({
@@ -170,20 +173,48 @@ export function forecast(inp: ForecastInput): ForecastDay[] {
 export interface SafeToSpend {
   /** Tiêu được hôm nay (có thể âm = đang thiếu). */
   safe: number;
-  /** Tiền đã giữ cho khoản sắp trả. */
+  /** Tổng khoản chi chưa trả đã đến hạn (hôm nay hoặc quá hạn), tính theo mức tối đa. */
   reserved: number;
   /** Tiền đang giữ trong ngân sách linh hoạt. */
+  held: number;
+}
+
+/**
+ * Tiêu được hôm nay = số dư − mức giữ lại − tiền đang giữ trong ngân sách linh hoạt
+ * − Σ khoản CHI chưa trả đã đến hạn (đến hạn hôm nay hoặc quá hạn, dùng `amountMax`).
+ * Khoản chi hạn sau KHÔNG trừ (vẫn nằm trong dự phóng/Lịch/cảnh báo thiếu tiền); khoản thu chưa nhận không tính.
+ */
+export function safeToSpend(
+  occurrences: readonly Occurrence[],
+  status: StatusMap,
+  today: ISODate,
+  balance: number,
+  floor: number,
+  held = 0,
+): SafeToSpend {
+  let reserved = 0;
+  for (const o of occurrences) {
+    if (o.section !== 'expense' || !isPending(o, status)) continue;
+    if (effectiveDate(o, today, 'safe').date <= today) reserved += o.amountMax;
+  }
+  return { safe: balance - floor - held - reserved, reserved, held };
+}
+
+export interface SafeAfterForecast {
+  safe: number;
+  /** Số tiền sẽ ra khỏi ví tính tới ngày số dư chạm đáy. */
+  reserved: number;
   held: number;
   /** Ngày số dư chạm đáy (ràng buộc con số trên). */
   bindingDate?: ISODate;
 }
 
 /**
- * Tiêu được hôm nay = số tiền lớn nhất có thể tiêu hôm nay mà không ngày nào sau đó
- * tụt dưới mức giữ lại (dùng dự phóng Thận trọng). Tương đương spec 3.7d:
- * số dư − tiền giữ cho P0/P1 tới kỳ thu kế tiếp − mức giữ lại.
+ * Công thức dự phóng (lowest-based): số tiền lớn nhất có thể tiêu hôm nay mà không ngày nào sau đó
+ * tụt dưới mức giữ lại (dự phóng Thận trọng). Dùng để giới hạn đề xuất chuyển Chứng khoán khi chốt tháng,
+ * vì nó tính cả khoản chi hạn sau.
  */
-export function safeToSpend(days: readonly ForecastDay[], balance: number, floor: number, held = 0): SafeToSpend {
+export function safeAfterForecast(days: readonly ForecastDay[], balance: number, floor: number, held = 0): SafeAfterForecast {
   let lowest = balance;
   let bindingDate: ISODate | undefined;
   for (const d of days) {
@@ -192,9 +223,7 @@ export function safeToSpend(days: readonly ForecastDay[], balance: number, floor
       bindingDate = d.date;
     }
   }
-  const safe = lowest - floor - held;
-  const reserved = Math.max(0, balance - lowest);
-  return { safe, reserved, held, bindingDate };
+  return { safe: lowest - floor - held, reserved: Math.max(0, balance - lowest), held, bindingDate };
 }
 
 export interface Shortfall {
@@ -241,7 +270,7 @@ export function lateIncomes(occurrences: Occurrence[], status: StatusMap, today:
 
 // ───────────── Chia khoản tiền vừa nhận (spec 3.7b) ─────────────
 
-export type SplitKind = 'bill' | 'buffer' | 'alloc' | 'stocks' | 'keep';
+export type SplitKind = 'bill' | 'alloc' | 'stocks' | 'keep';
 export interface SplitRow {
   key: string;
   kind: SplitKind;
@@ -272,7 +301,7 @@ export interface SplitInput {
   status: StatusMap;
   items: PlanItem[];
   summary: MonthSummary;
-  /** Đã chia trong tháng: key ("buffer", "stocks", "alloc:<id>") → đồng. */
+  /** Đã chia trong tháng: key ("stocks", "alloc:<id>") → đồng. */
   allocDone: Record<string, number>;
 }
 
@@ -282,9 +311,8 @@ const PRIORITY_TEXT: Record<number, string> = { 0: 'bắt buộc', 1: 'thiết y
  * Thuật toán tham lam theo hạn:
  * 1–2. Che các khoản P0 rồi P1 đến hạn trước ngày về muộn nhất của khoản thu kế tiếp
  *      (số dư sẵn có trên mức giữ lại che khoản sớm nhất trước).
- * 3.   Quỹ dự phòng theo phần đã chia trong kế hoạch.
- * 4.   Khoản linh hoạt (người yêu, đi chơi) theo tỷ lệ kế hoạch.
- * 5.   Chứng khoán chỉ khi đây là khoản thu cuối của tháng
+ * 3.   Khoản linh hoạt (người yêu, đi chơi) theo tỷ lệ kế hoạch.
+ * 4.   Chứng khoán chỉ khi đây là khoản thu cuối của tháng
  *      hoặc mọi khoản chi còn lại của tháng đã đủ tiền.
  */
 export function splitInflow(inp: SplitInput): SplitResult {
@@ -341,16 +369,6 @@ export function splitInflow(inp: SplitInput): SplitResult {
   }
 
   const waiting: string[] = [];
-
-  // Quỹ dự phòng
-  const bufferLeft = Math.max(0, inp.summary.split.buffer - (inp.allocDone['buffer'] ?? 0));
-  if (bufferLeft > 0) {
-    if (R > 0) {
-      const take = Math.min(bufferLeft, R);
-      R -= take;
-      rows.push({ key: 'buffer', kind: 'buffer', label: 'Quỹ dự phòng', sub: 'Phần còn lại', amount: take });
-    } else waiting.push('quỹ dự phòng');
-  }
 
   // Khoản linh hoạt theo tỷ lệ
   const flex = inp.items

@@ -17,11 +17,10 @@ import {
 } from '../core/cashflow';
 import { addMonths, monthOf, type ISODate, type MonthId } from '../core/dates';
 import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
-import { computeMonth, emergencyFundProgress, type FundProgress, type MonthSummary } from '../core/engine';
+import { computeMonth, type MonthSummary } from '../core/engine';
 import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
 import { applyEntries } from '../core/entries';
 import { applySessions, sessionsDoneMap } from '../core/sessions';
-import { teachingIncomeOfMonth, teachingSummary, type TeachingSummary } from '../core/teaching';
 import type { PlanItem } from '../core/types';
 import type { AppState } from './migrate';
 
@@ -61,11 +60,7 @@ export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
 export function summaryOf(s: AppState, m: MonthId): MonthSummary {
   return memo(s, `sum:${m}`, () =>
     computeMonth(effectiveItems(s, m), {
-      bufferSaved: s.bufferSaved,
-      bufferTarget: s.settings.bufferTarget ?? undefined,
-      bufferPct: s.settings.bufferPct,
       cutOrder: s.settings.cutOrder,
-      extraIncome: teachingIncomeOfMonth(s.teachSessions, m, s.students),
     }),
   );
 }
@@ -96,14 +91,16 @@ export function fundedFor(s: AppState, m: MonthId, excludeOcc?: string): Record<
   return out;
 }
 
-/** Đã chia trong tháng theo khoá bảng chia ("buffer", "stocks", "alloc:<id>"). */
+/** Đã chia trong tháng theo khoá bảng chia ("stocks", "alloc:<id>"). */
 export function allocDoneFor(s: AppState, m: MonthId, excludeOcc?: string): Record<string, number> {
   const out: Record<string, number> = {};
   for (const sp of Object.values(s.splits)) {
     if (sp.monthId !== m || sp.inflowOccId === excludeOcc) continue;
     for (const r of sp.rows) {
       if (r.kind === 'bill' || r.kind === 'keep') continue;
-      out[r.key] = (out[r.key] ?? 0) + r.amount;
+      // Hàng chứng khoán (kể cả hàng 'buffer' cũ đã gộp vào chứng khoán) cùng tính vào khoá "stocks".
+      const k = r.kind === 'stocks' ? 'stocks' : r.key;
+      out[k] = (out[k] ?? 0) + r.amount;
     }
   }
   return out;
@@ -121,7 +118,6 @@ export interface TodayView {
   shortfalls: Shortfall[];
   late: Occurrence[];
   autopay: AutoPayAlert | null;
-  fund: FundProgress;
   envelopes: EnvelopeStatus[];
   summary: MonthSummary;
 }
@@ -149,7 +145,7 @@ export function todayView(s: AppState, t: ISODate): TodayView {
     const envelopes = envelopesOf(s, m);
     const held = totalHeld(envelopes);
     const days = forecastDays(s, t, 'safe');
-    const sts = safeToSpend(days, s.balance, s.settings.floor, held);
+    const sts = safeToSpend(occ, s.status, t, s.balance, s.settings.floor, held);
     const summary = summaryOf(s, m);
     return {
       occ,
@@ -159,7 +155,6 @@ export function todayView(s: AppState, t: ISODate): TodayView {
       shortfalls: findShortfalls(days, s.settings.floor, occ, s.status, held),
       late: lateIncomes(occ, s.status, t),
       autopay: computeUpcomingAutoPayAlert({ occurrences: occ, status: s.status, today: t, available: Math.max(0, s.balance - s.settings.floor) }, 3),
-      fund: emergencyFundProgress(s.bufferSaved, s.settings.bufferTarget ?? summary.bufferTarget, summary.split.buffer),
       envelopes,
       summary,
     };
@@ -184,9 +179,4 @@ export function deficitReport(s: AppState, t: ISODate): DeficitReport {
       cutOrder: s.settings.cutOrder,
     });
   });
-}
-
-/** Tổng hợp Đi dạy của một tháng (có memo theo trạng thái). */
-export function teachingOf(s: AppState, m: MonthId): TeachingSummary {
-  return memo(s, `teach:${m}`, () => teachingSummary(s.students, s.teachSessions, m));
 }

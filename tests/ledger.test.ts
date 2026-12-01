@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { computeUpcomingAutoPayAlert } from '../src/core/autopay';
-import { forecast, generateOccurrences, safeToSpend, type StatusMap } from '../src/core/cashflow';
+import { generateOccurrences, safeToSpend, type StatusMap } from '../src/core/cashflow';
 import { suggestDeficitFixes } from '../src/core/deficit';
-import { computeMonth, emergencyFundProgress } from '../src/core/engine';
+import { computeMonth } from '../src/core/engine';
 import { balanceEffect, envelopeStatus, makeQuickExpense, reconcileBalance, totalHeld } from '../src/core/ledger';
 import { parseLine } from '../src/core/parser/line';
 import { parseNote } from '../src/core/parser/note';
@@ -26,8 +26,7 @@ const occ = generateOccurrences(items, '2026-12');
 
 function safeWith(balance: number, ledger: LedgerEntry[], funded: Record<string, number>) {
   const held = totalHeld(envelopeStatus(items, summary, ledger, '2026-12', funded));
-  const days = forecast({ balance, today: '2026-12-11', occurrences: occ, status: {}, mode: 'safe', days: 20, floor: 200 * K, held });
-  return safeToSpend(days, balance, 200 * K, held);
+  return safeToSpend(occ, {}, '2026-12-11', balance, 200 * K, held);
 }
 
 describe('Chi nhanh + ngân sách linh hoạt: không trừ kép', () => {
@@ -137,7 +136,7 @@ describe('suggestDeficitFixes', () => {
   });
 });
 
-describe('closeMonth + emergencyFundProgress', () => {
+describe('closeMonth', () => {
   it('chốt tháng: thu/chi thực tế, đề xuất chia phần dư', () => {
     const status: StatusMap = {};
     for (const o of occ) status[o.id] = { state: 'done', amount: o.label === 'dạy thêm 2' ? 1400 * K : o.amount };
@@ -145,24 +144,27 @@ describe('closeMonth + emergencyFundProgress', () => {
       makeQuickExpense({ id: 'a', date: '2026-12-05', amount: 300 * K, label: 'đi chơi', sourceText: '', budgetItemId: fun.id }),
       makeQuickExpense({ id: 'b', date: '2026-12-06', amount: 50 * K, label: 'sửa xe', sourceText: '' }),
       makeQuickExpense({ id: 'c', date: '2026-12-07', amount: 900 * K, label: 'quà', sourceText: '', budgetItemId: partner.id }),
-      { kind: 'transfer', id: 't', date: '2026-12-08', monthId: '2026-12', target: 'buffer', amount: 100 * K },
+      { kind: 'transfer', id: 't', date: '2026-12-08', monthId: '2026-12', target: 'stocks', amount: 100 * K },
       { kind: 'adjust', id: 'j', date: '2026-12-09', monthId: '2026-12', delta: -20 * K, actual: 0, computed: 20 * K },
       makeQuickExpense({ id: 'z', date: '2027-01-01', amount: 999 * K, label: 'khác tháng', sourceText: '' }),
     ];
-    const c = closeMonth({ monthId: '2026-12', occurrences: occ, status, ledger, summary, bufferSaved: 100 * K, bufferPct: 50, maxTransferable: 10_000 * K });
+    const c = closeMonth({ monthId: '2026-12', occurrences: occ, status, ledger, summary, maxTransferable: 10_000 * K });
     expect(c.actualIncome).toBe(4640 * K);
     expect(c.actualFixed).toBe(2100 * K); // không có quỹ & xăng (không có ngày)
     expect([c.quickInBudget, c.quickUnplanned]).toEqual([1200 * K, 50 * K]);
     expect(c.actualNet).toBe(4640 * K - 2100 * K - 1250 * K - 100 * K - 20 * K);
     expect(c.leftover).toBe(1170 * K);
-    expect(c.suggestion).toEqual({ buffer: 585 * K, stocks: 585 * K });
-    const capped = closeMonth({ monthId: '2026-12', occurrences: occ, status, ledger, summary, bufferSaved: 100 * K, bufferPct: 50, maxTransferable: 400 * K });
+    expect(c.transferred).toEqual({ stocks: 100 * K });
+    expect(c.suggestion).toEqual({ stocks: 1170 * K });
+    const capped = closeMonth({ monthId: '2026-12', occurrences: occ, status, ledger, summary, maxTransferable: 400 * K });
     expect(capped.leftover).toBe(400 * K);
   });
 
-  it('tiến độ quỹ: 310k / 2.720k = 11%, làm tròn xuống', () => {
-    expect(emergencyFundProgress(310 * K, 2720 * K, 310 * K)).toEqual({ saved: 310 * K, target: 2720 * K, pct: 11, monthsLeft: 8, done: false });
-    expect(emergencyFundProgress(2719 * K, 2720 * K, 310 * K).pct).toBe(99);
-    expect(emergencyFundProgress(3000 * K, 2720 * K, 0)).toMatchObject({ pct: 100, done: true, monthsLeft: 0 });
+  it('dữ liệu cũ còn bút toán chuyển target "buffer": vẫn tính vào đã chuyển, không ra NaN', () => {
+    const old = { kind: 'transfer', id: 't', date: '2026-12-08', monthId: '2026-12', target: 'buffer', amount: 100 * K } as unknown as LedgerEntry;
+    const c = closeMonth({ monthId: '2026-12', occurrences: [], status: {}, ledger: [old], summary, maxTransferable: 0 });
+    expect(c.transferred).toEqual({ stocks: 100 * K });
+    expect(Number.isFinite(c.actualNet)).toBe(true);
+    expect(c.actualNet).toBe(-100 * K);
   });
 });

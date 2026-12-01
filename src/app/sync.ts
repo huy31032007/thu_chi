@@ -1,9 +1,9 @@
 // Đồng bộ mã hoá đầu-cuối với backend Cloudflare (worker/). Offline-first:
 // app luôn ghi vào máy trước; có mạng thì kéo bản trên máy chủ, gộp ba chiều, rồi đẩy lên.
 
+import { repairEntries } from '../core/entries';
 import { balanceEffect } from '../core/ledger';
 import { deepEqual, merge3 } from '../core/merge3';
-import { repairTeaching } from '../core/teaching';
 import { deriveKeys, fromHex, open, seal, sha256Hex, type SyncKeys } from './crypto';
 import { NewerSchemaError, type AppState } from './migrate';
 
@@ -46,16 +46,14 @@ export interface SyncDeps {
 }
 
 /**
- * Phần số dư / quỹ dự phòng do các thao tác có id tạo ra: bút toán sổ phát sinh (theo id) và các lần
+ * Phần số dư do các thao tác có id tạo ra: bút toán sổ phát sinh (theo id) và các lần
  * đánh dấu đã nhận/đã trả (theo id lần phát sinh). Mọi thao tác trong state.ts giữ `balance − ops.balance`
- * không đổi; chỉ đặt số dư lần đầu, xoá/đổi nhóm khoản đã đánh dấu, sửa tay quỹ… làm phần dư này đổi.
+ * không đổi; chỉ đặt số dư lần đầu, xoá/đổi nhóm khoản đã đánh dấu, … làm phần dư này đổi.
  */
-export function moneyFromOps(s: AppState): { balance: number; buffer: number } {
+export function moneyFromOps(s: AppState): { balance: number } {
   let balance = 0;
-  let buffer = 0;
   for (const e of s.ledger) {
     balance += balanceEffect(e);
-    if (e.kind === 'transfer' && e.target === 'buffer') buffer += e.amount;
   }
   const section = new Map<string, string>();
   for (const m of Object.values(s.months)) for (const it of m?.items ?? []) section.set(it.id, it.section);
@@ -66,7 +64,7 @@ export function moneyFromOps(s: AppState): { balance: number; buffer: number } {
     if (sec === 'income') balance += st.amount;
     else if (sec === 'expense') balance -= st.amount;
   }
-  return { balance, buffer };
+  return { balance };
 }
 
 /** Gộp ba chiều một con số: bên nào không đổi lấy bên kia; cả hai đổi → cộng dồn hoặc lấy bản máy này. */
@@ -80,38 +78,19 @@ function merge3Num(b: number, l: number, r: number, additive: boolean): number {
 /**
  * Gộp ba chiều dữ liệu app.
  *
- * Số dư và quỹ dự phòng KHÔNG gộp kiểu cộng dồn con số (dễ mất hoặc đếm đôi: hai máy cùng +160k bằng hai
+ * Số dư KHÔNG gộp kiểu cộng dồn con số (dễ mất hoặc đếm đôi: hai máy cùng +160k bằng hai
  * thao tác khác nhau → chỉ còn +160k; lần ghi đã tới máy chủ nhưng mất phản hồi → bị cộng lại lần nữa).
  * Thay vào đó: gộp các thao tác theo id (bút toán, đánh dấu đã nhận/trả — trùng id thì chỉ tính một lần),
  * rồi tính lại số dư = phần dư ngoài thao tác (gộp ba chiều, cộng dồn) + ảnh hưởng của các thao tác đã gộp.
- * Sau đó chuẩn hoá Đi dạy (mỗi buổi chỉ thuộc một lần thu, khôi phục học sinh còn dữ liệu trỏ tới).
  */
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;
-  let merged = merge3(base, local, remote, { prefer: 'local' });
-
-  const fix = repairTeaching(merged.students, merged.teachSessions, merged.teachPayments, [...local.students, ...remote.students, ...base.students]);
-  if (fix) {
-    const occIds = new Set(fix.dropped.map((p) => `extra:${p.entryId}`));
-    const entryIds = new Set(fix.dropped.map((p) => p.entryId));
-    const splits = { ...merged.splits };
-    for (const id of occIds) delete splits[id];
-    merged = {
-      ...merged,
-      students: fix.students,
-      teachSessions: fix.teachSessions,
-      teachPayments: fix.teachPayments,
-      splits,
-      // Như "Hoàn lại lần thu": gỡ bút toán tiền vào và các lần chuyển quỹ/chứng khoán của bảng chia.
-      ledger: merged.ledger.filter((e) => !entryIds.has(e.id) && ![...occIds].some((o) => e.id.startsWith(`split:${o}:`))),
-    };
-  }
+  // Buổi con ↔ bút toán `ent:*` khớp lại TRƯỚC khi tính số dư từ các bút toán.
+  const merged = repairEntries(merge3(base, local, remote, { prefer: 'local' }));
 
   const [ob, ol, or, om] = [base, local, remote, merged].map(moneyFromOps);
   const restBalance = merge3Num(base.balance - ob.balance, local.balance - ol.balance, remote.balance - or.balance, true);
-  // Quỹ đã có chỉ đổi ngoài thao tác khi người dùng gõ tay con số → hai máy cùng gõ thì lấy bản máy này.
-  const restBuffer = merge3Num(base.bufferSaved - ob.buffer, local.bufferSaved - ol.buffer, remote.bufferSaved - or.buffer, false);
-  return { ...merged, balance: restBalance + om.balance, bufferSaved: restBuffer + om.buffer };
+  return { ...merged, balance: restBalance + om.balance };
 }
 
 export interface LinkPayload {

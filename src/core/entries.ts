@@ -1,7 +1,7 @@
 // Buổi con của khoản thu: tổng tiền = Σ các buổi; tích "đã nhận" thì cộng tiền. Hàm thuần.
 
-import { isValidISO, type ISODate, type MonthId } from './dates';
-import type { ItemEntry, PlanItem } from './types';
+import { isValidISO, monthOf, type ISODate, type MonthId } from './dates';
+import type { ExtraIncome, ItemEntry, LedgerEntry, PlanItem } from './types';
 
 export const MAX_ENTRY_NOTE = 200;
 export const MAX_ENTRY_AMOUNT = 1_000_000_000;
@@ -79,4 +79,67 @@ export function applyEntries(items: PlanItem[], entries: readonly ItemEntry[], m
     return { ...it, amount: st.total, entryCount: st.count, entryTotal: st.total, entryReceived: st.received };
   });
   return changed ? out : items;
+}
+
+/** Phần dữ liệu `repairEntries` đọc/ghi (AppState thoả cấu trúc này). */
+export interface EntriesRepairable {
+  entries: ItemEntry[];
+  ledger: LedgerEntry[];
+  months: Record<string, { items: readonly Pick<PlanItem, 'id' | 'label'>[] }>;
+}
+
+const ENT_PREFIX = 'ent:';
+
+/**
+ * Chuẩn hoá buổi con ↔ bút toán `ent:<id>` sau khi gộp dữ liệu hai máy (hàm thuần, idempotent, không đụng `balance`:
+ * bên gọi tính lại số dư từ các bút toán đã chuẩn hoá).
+ * 1. Buổi trỏ tới khoản không còn ở tháng nào → bỏ buổi (và bút toán của nó).
+ * 2. Buổi đã nhận mà thiếu bút toán → thêm (ngày `receivedAt`); bút toán sai số tiền/loại → sửa theo buổi.
+ * 3. Buổi chưa nhận mà còn bút toán → gỡ.
+ * 4. Bút toán `ent:*` mồ côi (buổi đã bị xoá) → gỡ.
+ * Không có gì đổi thì trả lại đúng đối tượng đầu vào.
+ */
+export function repairEntries<S extends EntriesRepairable>(s: S): S {
+  const labels = new Map<string, string>();
+  for (const md of Object.values(s.months)) for (const it of md?.items ?? []) if (!labels.has(it.id)) labels.set(it.id, it.label);
+
+  const seen = new Set<string>();
+  const entries = s.entries.filter((e) => {
+    if (!labels.has(e.itemId) || seen.has(e.id)) return false;
+    seen.add(e.id);
+    return true;
+  });
+  const byLedgerId = new Map(entries.map((e) => [entryLedgerId(e.id), e]));
+
+  const have = new Set<string>();
+  let ledger: LedgerEntry[] = [];
+  let changed = entries.length !== s.entries.length;
+  for (const l of s.ledger) {
+    if (!l.id.startsWith(ENT_PREFIX)) {
+      ledger.push(l);
+      continue;
+    }
+    const e = byLedgerId.get(l.id);
+    if (!e || !e.received || have.has(l.id)) {
+      changed = true; // mồ côi, buổi chưa nhận, hoặc trùng id
+      continue;
+    }
+    have.add(l.id);
+    if (l.kind !== 'income' || l.amount !== e.amount) {
+      changed = true;
+      ledger.push(l.kind === 'income' ? { ...l, amount: e.amount } : { kind: 'income', id: l.id, date: l.date, monthId: l.monthId, amount: e.amount, label: labels.get(e.itemId) ?? 'Khoản thu' });
+    } else ledger.push(l);
+  }
+  const add: ExtraIncome[] = [];
+  for (const e of entries) {
+    const id = entryLedgerId(e.id);
+    if (!e.received || have.has(id)) continue;
+    const date = e.receivedAt && isValidISO(e.receivedAt) ? e.receivedAt : e.date;
+    add.push({ kind: 'income', id, date, monthId: monthOf(date), amount: e.amount, label: labels.get(e.itemId) ?? 'Khoản thu' });
+  }
+  if (add.length) {
+    changed = true;
+    ledger = [...ledger, ...add];
+  }
+  return changed ? { ...s, entries, ledger } : s;
 }

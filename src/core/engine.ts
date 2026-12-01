@@ -3,15 +3,7 @@ import type { CutKey, PlanItem } from './types';
 export const DEFAULT_CUT_ORDER: CutKey[] = ['stocks', 'partner', 'fun'];
 
 export interface EngineOptions {
-  /** Quỹ dự phòng đã có (đồng). */
-  bufferSaved?: number;
-  /** Mục tiêu quỹ dự phòng; mặc định = tổng chi cố định của tháng. */
-  bufferTarget?: number;
-  /** % phần còn lại vào quỹ dự phòng cho tới khi đủ mục tiêu. */
-  bufferPct?: number;
   cutOrder?: CutKey[];
-  /** Thu nhập ngoài các khoản kế hoạch (vd Đi dạy trong tháng), cộng vào tổng Thu. */
-  extraIncome?: number;
 }
 
 export interface Cut {
@@ -32,9 +24,8 @@ export interface MonthSummary {
   remainder: number;
   /** Số tiền thực tế của từng khoản phân bổ sau khi cắt (id → đồng). */
   allocations: Record<string, number>;
-  /** Khoản hứng dư chia đôi: quỹ dự phòng / chứng khoán. */
-  split: { buffer: number; stocks: number };
-  bufferTarget: number;
+  /** Khoản hứng dư: toàn bộ phần còn lại vào chứng khoán. */
+  split: { stocks: number };
   cuts: Cut[];
   warnings: string[];
   remainderItemId?: string;
@@ -45,7 +36,7 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 /** Động cơ ngân sách tháng: hàm thuần. */
 export function computeMonth(items: PlanItem[], opts: EngineOptions = {}): MonthSummary {
   const cutOrder = opts.cutOrder ?? DEFAULT_CUT_ORDER;
-  const income = sum(items.filter((i) => i.section === 'income').map((i) => i.amount)) + Math.max(0, Math.round(opts.extraIncome ?? 0));
+  const income = sum(items.filter((i) => i.section === 'income').map((i) => i.amount));
   const expense = sum(items.filter((i) => i.section === 'expense').map((i) => i.amount));
   const surplus = income - expense;
   const allocs = items.filter((i) => i.section === 'allocation');
@@ -86,16 +77,8 @@ export function computeMonth(items: PlanItem[], opts: EngineOptions = {}): Month
   }
 
   const rest = Math.max(0, remainder);
-  const bufferTarget = opts.bufferTarget ?? expense;
-  const bufferGap = Math.max(0, bufferTarget - (opts.bufferSaved ?? 0));
-  const pct = opts.bufferPct ?? 50;
-  let buffer = 0;
-  let stocks = 0;
-  if (remItem) {
-    buffer = Math.min(Math.round((rest * pct) / 100), bufferGap);
-    stocks = rest - buffer;
-    allocations[remItem.id] = rest;
-  }
+  const stocks = remItem ? rest : 0;
+  if (remItem) allocations[remItem.id] = rest;
   return {
     income,
     expense,
@@ -103,32 +86,9 @@ export function computeMonth(items: PlanItem[], opts: EngineOptions = {}): Month
     allocatedFixed,
     remainder,
     allocations,
-    split: { buffer, stocks },
-    bufferTarget,
+    split: { stocks },
     cuts,
     warnings,
     remainderItemId: remItem?.id,
   };
-}
-
-/** Số tháng cần để quỹ dự phòng đạt mục tiêu với mức góp hiện tại. */
-export function monthsToBufferTarget(saved: number, target: number, perMonth: number): number | null {
-  if (saved >= target) return 0;
-  if (perMonth <= 0) return null;
-  return Math.ceil((target - saved) / perMonth);
-}
-
-export interface FundProgress {
-  saved: number;
-  target: number;
-  /** 0–100, làm tròn xuống (không bao giờ báo 100% khi chưa đủ). */
-  pct: number;
-  monthsLeft: number | null;
-  done: boolean;
-}
-
-/** Tiến độ quỹ dự phòng so với mục tiêu 1 tháng chi cố định. */
-export function emergencyFundProgress(saved: number, target: number, perMonth: number): FundProgress {
-  const pct = target <= 0 ? 100 : Math.max(0, Math.min(100, Math.floor((saved * 100) / target)));
-  return { saved, target, pct, monthsLeft: monthsToBufferTarget(saved, target, perMonth), done: saved >= target };
 }

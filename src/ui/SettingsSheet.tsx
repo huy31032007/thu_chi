@@ -1,10 +1,9 @@
 import { useRef, useState } from 'preact/hooks';
 import { diffDays, type ISODate } from '../core/dates';
-import { fold, fmtK, toK } from '../core/money';
+import { fold, fmtK } from '../core/money';
 import type { CutKey } from '../core/types';
 import { exportBackup, exportIcs, importBackup } from '../app/backup';
-import { todayView } from '../app/derive';
-import { setBufferSaved, updateSettings, type AppState } from '../app/state';
+import { updateSettings, type AppState } from '../app/state';
 import { IconChevron, parseMoneyInput, Sheet, SheetTop, toInput } from './common';
 import type { LinkPayload } from '../app/sync';
 import { SyncSection } from './SyncSection';
@@ -41,7 +40,6 @@ function MoneyField({ id, label, value, onSave, placeholder }: { id: string; lab
 
 export function SettingsSheet({ s, t, onClose, onToast, onReconcile, link }: { s: AppState; t: ISODate; onClose: () => void; onToast: (m: string) => void; onReconcile: () => void; link?: LinkPayload | null }) {
   const st = s.settings;
-  const v = todayView(s, t);
   const fileRef = useRef<HTMLInputElement>(null);
   const [aliasText, setAliasText] = useState(
     Object.entries(st.aliases)
@@ -92,27 +90,6 @@ export function SettingsSheet({ s, t, onClose, onToast, onReconcile, link }: { s
       </section>
 
       <section class="group">
-        <h2 class="group-h">Quỹ dự phòng</h2>
-        <div class="card">
-          <MoneyField id="s-buf" label="Đã có" value={s.bufferSaved} onSave={(n) => setBufferSaved(n ?? 0)} />
-          <MoneyField id="s-target" label="Mục tiêu" value={st.bufferTarget} placeholder={toK(v.summary.bufferTarget)} onSave={(n) => updateSettings({ bufferTarget: n })} />
-          <label class="form-row">
-            <span>Phần dư vào quỹ</span>
-            <select value={st.bufferPct} onChange={(e) => updateSettings({ bufferPct: Number(e.currentTarget.value) })}>
-              {[25, 50, 75, 100].map((x) => (
-                <option key={x} value={x}>
-                  {x}%
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p class="group-f">
-          Để trống mục tiêu = 1 tháng chi cố định ({fmtK(v.summary.expense)}). Đang đạt {v.fund.pct}%.
-        </p>
-      </section>
-
-      <section class="group">
         <h2 class="group-h">Thứ tự cắt khi hụt tiền</h2>
         <div class="card">
           {st.cutOrder.map((k, i) => (
@@ -131,7 +108,7 @@ export function SettingsSheet({ s, t, onClose, onToast, onReconcile, link }: { s
             </div>
           ))}
         </div>
-        <p class="group-f">Khoản bắt buộc và thiết yếu (học phí, subscription, quỹ, xăng) không bao giờ bị cắt tự động.</p>
+        <p class="group-f">Khoản bắt buộc và thiết yếu (học phí, subscription, xăng) không bao giờ bị cắt tự động.</p>
       </section>
 
       <section class="group">

@@ -1,10 +1,11 @@
+import { useState } from 'preact/hooks';
 import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, dayNum, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
 import { fmtK, speakVnd, toK } from '../core/money';
-import { effectiveItems, teachingOf, todayView } from '../app/derive';
+import { effectiveItems, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { QuickPlus, stableRows } from './TeachTab';
+import { defaultEntryAmount, EntrySheet, entrySummary, type EntrySheetState } from './IncomeRow';
 import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
 
 interface Props {
@@ -19,8 +20,6 @@ interface Props {
   onReconcile: () => void;
   onDeficit: () => void;
   onBackup: () => void;
-  onOpenTeach: () => void;
-  onOpenStudent: (id: string) => void;
 }
 
 const PRIORITY_SUB: Record<number, string> = { 0: 'Bắt buộc', 1: 'Thiết yếu', 2: 'Không bắt buộc', 3: 'Đầu tư' };
@@ -44,6 +43,7 @@ export function TodayTab(p: Props) {
   const { s, t } = p;
   const m = t.slice(0, 7);
   const items = effectiveItems(s, m);
+  const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
   const floor = s.settings.floor;
 
   const header = (
@@ -53,40 +53,6 @@ export function TodayTab(p: Props) {
         <IconGear />
       </button>
     </div>
-  );
-
-  const teach = teachingOf(s, m);
-  const teachRows = stableRows(teach.rows.filter((r) => !r.student.archived));
-  const teachBlock = (
-    teachRows.length > 0 && (
-        <section class="group" aria-labelledby="teach-h">
-          <h2 class="group-h" id="teach-h">
-            <span>Đi dạy tháng này</span>
-            <button class="link-btn" onClick={p.onOpenTeach}>
-              Mở Đi dạy
-            </button>
-          </h2>
-          <div class="card">
-            {teachRows.map((r) => (
-              <div class="row-wrap teach-row" key={r.student.id}>
-                <button class="row" onClick={() => p.onOpenStudent(r.student.id)} aria-label={`${r.student.name}, ${r.month.count} buổi tháng này. Mở chi tiết`}>
-                  <span class="grow">
-                    <span class="teach-name">{r.student.name}</span>
-                    <span class="s num">
-                      {r.month.count > 0 ? `${r.month.count} buổi · ${fmtK(r.month.total)}` : `${fmtK(r.student.rate)}/buổi · chưa có buổi`}
-                    </span>
-                  </span>
-                </button>
-                <QuickPlus student={r.student} t={t} onOpen={p.onOpenStudent} />
-              </div>
-            ))}
-          </div>
-          <p class="group-f num">
-            {teach.month.count} buổi · {fmtK(teach.month.total)}
-            {teach.month.outstanding > 0 && <> · chưa thu <span class="orange">{fmtK(teach.month.outstanding)}</span></>}
-          </p>
-        </section>
-      )
   );
 
   if (!items.length) {
@@ -100,13 +66,12 @@ export function TodayTab(p: Props) {
             Mở Kế hoạch
           </button>
         </div>
-        {teachBlock}
       </main>
     );
   }
 
   const v = todayView(s, t);
-  const { safe, reserved, held } = v.sts;
+  const { safe, reserved } = v.sts;
   const short = v.shortfalls[0];
   const late = v.late[0];
   const guessCount = items.filter((i) => i.dateIsGuess).length;
@@ -123,7 +88,7 @@ export function TodayTab(p: Props) {
     .sort((a, b) => a.expected.localeCompare(b.expected));
 
   const backupAge = s.settings.lastBackupAt ? diffDays(t, s.settings.lastBackupAt.slice(0, 10)) : null;
-  const fund = v.fund;
+  const tracked = items.filter((i) => i.section === 'income' && (i.tracksEntries || (i.entryCount ?? 0) > 0));
   const sessionItems = items.filter((i) => i.bySession && i.section === 'expense');
   const eduOut = sessionItems.filter((i) => i.section === 'expense').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
 
@@ -144,7 +109,7 @@ export function TodayTab(p: Props) {
           <span class="unit">k</span>
         </p>
         <div class="hero-meta">
-          {safe < 0 ? <span class="red">Thiếu {fmtK(-safe)} cho khoản sắp trả</span> : <span>Đã giữ {fmtK(reserved + held)} cho khoản sắp tới</span>}
+          {safe < 0 ? <span class="red">Thiếu {fmtK(-safe)} cho khoản đến hạn.</span> : <span>Đã trừ {fmtK(reserved)} cho khoản đến hạn.</span>}
         </div>
         <div class="hero-meta">
           <button onClick={p.onReconcile} aria-label={`Số dư hiện tại ${speakVnd(s.balance)}. Đối soát`}>
@@ -282,7 +247,35 @@ export function TodayTab(p: Props) {
       </section>
 
 
-      {teachBlock}
+      {tracked.length > 0 && (
+        <section class="group" aria-labelledby="ent-h">
+          <h2 class="group-h" id="ent-h">
+            <span>Buổi trong tháng</span>
+          </h2>
+          <div class="card">
+            {tracked.map((it) => (
+              <div class="row-wrap" key={it.id}>
+                <div class="row">
+                  <span class="grow">
+                    <span class="t">{it.label}</span>
+                    <span class="s num">{it.entryCount ? entrySummary(it) : 'Chưa có buổi nào'}</span>
+                  </span>
+                  <Money v={it.amount} class="amt" />
+                </div>
+                <button
+                  type="button"
+                  class="ent-plus"
+                  aria-label={`Thêm buổi ${it.label}`}
+                  onClick={() => setEntrySheet({ mode: 'add', item: it, month: m, amount: defaultEntryAmount(s, it, m), received: false })}
+                >
+                  <IconPlus /> buổi
+                </button>
+              </div>
+            ))}
+          </div>
+          <p class="group-f">Mỗi buổi tích "đã nhận" thì tiền cộng vào số dư. Tổng khoản thu tự theo các buổi.</p>
+        </section>
+      )}
 
       {sessionItems.length > 0 && (
         <section class="group" aria-labelledby="edu-h">
@@ -308,36 +301,7 @@ export function TodayTab(p: Props) {
         </section>
       )}
 
-      <section class="group" aria-labelledby="fund-h">
-        <h2 class="group-h" id="fund-h">
-          <span>Quỹ dự phòng</span>
-        </h2>
-        <div class="card" style={{ padding: '14px 16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
-            <span class="num" style={{ fontSize: '1.0625rem', fontWeight: 600 }}>
-              {fmtK(fund.saved)} <span class="l2" style={{ fontWeight: 400 }}>/ {fmtK(fund.target)}</span>
-            </span>
-            <span class="l2 num" style={{ fontSize: '0.9375rem' }}>
-              {fund.pct}%
-            </span>
-          </div>
-          <div
-            class="progress"
-            role="progressbar"
-            aria-label="Tiến độ quỹ dự phòng"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={fund.pct}
-          >
-            <span style={{ width: `${fund.pct}%` }} />
-          </div>
-          <p class="group-f" style={{ padding: 0, marginTop: '8px' }}>
-            {fund.done
-              ? 'Đã đủ 1 tháng chi cố định. Phần còn lại về hết chứng khoán.'
-              : `Mốc 1 tháng chi cố định${fund.monthsLeft ? ` · còn khoảng ${fund.monthsLeft} tháng` : ''}.`}
-          </p>
-        </div>
-      </section>
+      {entrySheet && <EntrySheet state={entrySheet} t={t} onClose={() => setEntrySheet(null)} />}
     </main>
   );
 }

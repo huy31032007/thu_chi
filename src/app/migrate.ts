@@ -8,10 +8,9 @@ import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
-import { normalizeName } from '../core/teaching';
-import type { CutKey, ItemEntry, LedgerEntry, PlanGroup, PlanItem, SessionLog, Student, TeachPayment, TeachSession, TransferOut, WalletTag } from '../core/types';
+import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, PlanGroup, PlanItem, SessionLog, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export interface MonthData {
   id: MonthId;
@@ -39,7 +38,6 @@ export interface ClosedMonth {
   at: ISODate;
   choice: 'split' | 'carry';
   leftover: number;
-  buffer: number;
   stocks: number;
 }
 
@@ -49,9 +47,6 @@ export interface Settings {
   bareUnit: number;
   aliases: Aliases;
   cutOrder: CutKey[];
-  bufferPct: number;
-  /** null = tự động bằng tổng chi cố định của tháng. */
-  bufferTarget: number | null;
   /** Thời điểm sao lưu gần nhất (ISO timestamp). */
   lastBackupAt?: string;
 }
@@ -63,7 +58,6 @@ export interface AppState {
   /** Số dư hiện có ở ví chi tiêu (đồng). */
   balance: number;
   balanceSetAt?: ISODate;
-  bufferSaved: number;
   splits: Record<string, SplitSnapshot>;
   ledger: LedgerEntry[];
   overrides: DateOverrides;
@@ -72,10 +66,6 @@ export interface AppState {
   sessions: SessionLog[];
   /** Buổi con của các khoản thu (từ schema 6): ngày, số tiền, đã nhận hay chưa. */
   entries: ItemEntry[];
-  /** Đi dạy (từ schema 5): hồ sơ học sinh, buổi dạy, các lần thu tiền. */
-  students: Student[];
-  teachSessions: TeachSession[];
-  teachPayments: TeachPayment[];
   settings: Settings;
 }
 
@@ -84,8 +74,6 @@ export const DEFAULT_SETTINGS: Settings = {
   bareUnit: 1000,
   aliases: { ...DEFAULT_ALIASES },
   cutOrder: [...DEFAULT_CUT_ORDER],
-  bufferPct: 50,
-  bufferTarget: null,
 };
 
 export function emptyState(): AppState {
@@ -94,16 +82,12 @@ export function emptyState(): AppState {
     months: {},
     status: {},
     balance: 0,
-    bufferSaved: 0,
     splits: {},
     ledger: [],
     overrides: {},
     closedMonths: {},
     sessions: [],
     entries: [],
-    students: [],
-    teachSessions: [],
-    teachPayments: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -199,14 +183,14 @@ function v1to2(r: Record<string, unknown>): Record<string, unknown> {
   const splits = isObj(r.splits) ? (r.splits as Record<string, SplitSnapshot>) : {};
   for (const sp of Object.values(splits)) {
     for (const row of sp.rows ?? []) {
-      if ((row.kind === 'buffer' || row.kind === 'stocks') && sp.done?.includes(row.key)) {
+      if (((row.kind as string) === 'buffer' || row.kind === 'stocks') && sp.done?.includes(row.key)) {
         // Số dư bản cũ đã trừ khoản này rồi → chỉ ghi lại lịch sử, không trừ lần nữa.
         const t: TransferOut = {
           kind: 'transfer',
           id: `split:${sp.inflowOccId}:${row.key}`,
           date: sp.createdAt,
           monthId: sp.monthId,
-          target: row.kind,
+          target: 'stocks', // bản cũ còn 'buffer' → v5to6 đã gộp về 'stocks'; ở đây ghi thẳng (không đổi số dư)
           amount: row.amount,
         };
         ledger.push(t);
@@ -258,6 +242,34 @@ export class NewerSchemaError extends Error {
   }
 }
 
+// Kiểu của module Đi dạy (schema 5) — chỉ còn dùng để đọc dữ liệu cũ trong migration.
+interface LStudent {
+  id: string;
+  name: string;
+  rate: number;
+  archived?: boolean;
+  createdAt: ISODate;
+}
+interface LSession {
+  id: string;
+  studentId: string;
+  date: ISODate;
+  note?: string;
+  rate: number;
+  paymentId?: string;
+}
+interface LPayment {
+  id: string;
+  studentId: string;
+  date: ISODate;
+  amount: number;
+  sessionIds: string[];
+  entryId: string;
+  legacyOccIds?: string[];
+}
+
+const normalizeName = (s: string) => s.replace(/\s+/g, ' ').trim();
+
 const THU_GIAO_DUC = 'thu-giao-duc';
 const validRate = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0;
 
@@ -273,7 +285,7 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
 
   // itemId → học sinh (hoặc null nếu đơn giá không hợp lệ: vẫn xoá khoản, không tạo học sinh).
   const itemStudent = new Map<string, { id: string; rate: number } | null>();
-  const students = new Map<string, Student>();
+  const students = new Map<string, LStudent>();
   const months: Record<string, unknown> = {};
 
   for (const k of monthIds) {
@@ -328,7 +340,7 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
 
   // Buổi đã ghi → TeachSession; log của khoản thu bị gỡ khỏi sổ buổi.
   const earliest = new Map<string, ISODate>();
-  const made: TeachSession[] = [];
+  const made: LSession[] = [];
   const legacyPay = new Map<string, { studentId: string; sessionIds: string[]; rates: number; lastDate: ISODate }>();
   const keptLogs: SessionLog[] = [];
   for (const log of logsIn) {
@@ -359,7 +371,7 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
     }
     if (!earliest.get(st.id) || log.date < earliest.get(st.id)!) earliest.set(st.id, log.date);
   }
-  const payments: TeachPayment[] = [...legacyPay].map(([key, p]) => {
+  const payments: LPayment[] = [...legacyPay].map(([key, p]) => {
     const occ = doneOcc.get(key)!;
     return {
       id: `tp:${key}`,
@@ -377,8 +389,8 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
     if (d) students.set(id, { ...st, createdAt: d });
   }
 
-  const oldStudents = Array.isArray(r.students) ? (r.students as Student[]) : [];
-  const oldSessions = Array.isArray(r.teachSessions) ? (r.teachSessions as TeachSession[]) : [];
+  const oldStudents = Array.isArray(r.students) ? (r.students as LStudent[]) : [];
+  const oldSessions = Array.isArray(r.teachSessions) ? (r.teachSessions as LSession[]) : [];
   const haveS = new Set(oldStudents.map((x) => x.id));
   const haveT = new Set(oldSessions.map((x) => x.id));
   return {
@@ -387,9 +399,239 @@ export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
     sessions: keptLogs,
     students: [...oldStudents, ...[...students.values()].filter((x) => !haveS.has(x.id))],
     teachSessions: [...oldSessions, ...made.filter((x) => !haveT.has(x.id))],
-    teachPayments: [...(Array.isArray(r.teachPayments) ? (r.teachPayments as TeachPayment[]) : []), ...payments],
+    teachPayments: [...(Array.isArray(r.teachPayments) ? (r.teachPayments as LPayment[]) : []), ...payments],
     schemaVersion: 5,
   };
+}
+
+const V6_INCOME_GROUP: PlanGroup = { id: G_INCOME_FIXED, section: 'income', name: 'Các khoản thu cố định' };
+const V6_DEFAULT_GROUPS: readonly PlanGroup[] = [
+  V6_INCOME_GROUP,
+  { id: G_EXPENSE_EDU, section: 'expense', name: 'Giáo dục (đi học)' },
+  { id: G_EXPENSE_FIXED, section: 'expense', name: 'Các khoản chi cố định' },
+  { id: G_EXPENSE_EXTRA, section: 'expense', name: 'Các khoản chi tiêu thêm' },
+];
+
+const monthOfIso = (d: string) => d.slice(0, 7);
+const validDate = (x: unknown): x is ISODate => typeof x === 'string' && isValidISO(x);
+
+/**
+ * v5 → v6: bỏ module Đi dạy và Quỹ dự phòng.
+ *
+ * Đi dạy → khoản thu có buổi con: mỗi (học sinh, tháng có buổi) thành một khoản thu (dùng lại khoản cùng tên trong tháng đó,
+ * không có thì tạo `ti:<học sinh>:<tháng>`), mỗi buổi dạy thành `ItemEntry` `te:<buổi>`.
+ *
+ * Số dư KHÔNG đổi: lần thu có bút toán gộp (`entryId`) → gỡ bút toán gộp và bảng chia `extra:<entryId>` (các bút toán
+ * `split:extra:<entryId>:*` đã chuyển tiền giữ nguyên), thay bằng `ent:te:<buổi>` cho từng buổi đã thu + một bút toán
+ * "Điều chỉnh khi chuyển đổi" nếu Σ đơn giá khác số tiền đã thu. Lần thu kiểu cũ (tiền đã nằm trong `status`, không có bút toán)
+ * → buổi `received` + bút toán `ent:` ghi vào sổ nhưng KHÔNG đổi `balance` (tiền đã có sẵn trong số dư).
+ *
+ * Quỹ dự phòng → gộp vào Chứng khoán: bút toán chuyển `buffer` đổi nhãn `stocks` (số dư giữ nguyên), hàng chia `buffer` đã chuyển
+ * thành hàng `stocks` (giữ key/số tiền để bỏ-chuyển vẫn gỡ đúng bút toán), hàng chưa chuyển bị bỏ, `closedMonths.buffer` cộng vào `stocks`.
+ * Idempotent: chạy lại trên dữ liệu đã chuyển không đổi gì.
+ */
+export function v5to6(r: Record<string, unknown>): Record<string, unknown> {
+  const monthsIn = isObj(r.months) ? r.months : {};
+  const months: Record<string, unknown> = { ...monthsIn };
+  const touched = new Set<string>();
+
+  const students = new Map<string, LStudent>();
+  for (const x of objs<LStudent>(r.students)) if (typeof x.id === 'string') students.set(x.id, x);
+  const payments = new Map<string, LPayment>();
+  for (const x of objs<LPayment>(r.teachPayments)) if (typeof x.id === 'string') payments.set(x.id, x);
+  const sessions = objs<LSession>(r.teachSessions)
+    .filter((x) => typeof x.id === 'string' && typeof x.studentId === 'string' && validDate(x.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+
+  /** Tháng đang làm việc: tháng chưa có kế hoạch riêng thì chép kế hoạch mượn của tháng trước (giữ nguyên những gì người dùng đang thấy). */
+  const work = (k: string): MonthData => {
+    if (touched.has(k)) return months[k] as MonthData;
+    const cur = isObj(monthsIn[k]) ? (monthsIn[k] as unknown as MonthData) : undefined;
+    let md: MonthData;
+    if (cur && Array.isArray(cur.items) && cur.items.length) md = { ...cur, items: [...cur.items] };
+    else {
+      const from = Object.keys(monthsIn)
+        .filter((x) => x < k && isObj(monthsIn[x]) && Array.isArray((monthsIn[x] as { items?: unknown }).items) && ((monthsIn[x] as { items: unknown[] }).items.length > 0))
+        .sort()
+        .pop();
+      const src = from ? (monthsIn[from] as unknown as MonthData) : undefined;
+      md = {
+        ...(cur ?? {}),
+        id: k,
+        items: src ? [...src.items] : [],
+        groups: cur?.groups?.length ? [...cur.groups] : src?.groups?.length ? [...src.groups] : V6_DEFAULT_GROUPS.map((g) => ({ ...g })),
+        ...(src && !cur?.createdFrom ? { createdFrom: from } : {}),
+      } as MonthData;
+    }
+    months[k] = md;
+    touched.add(k);
+    return md;
+  };
+
+  const newEntries: ItemEntry[] = [];
+  const convertedItem = new Map<string, string>(); // `${studentId}:${month}` → itemId
+  const entryOf = new Map<string, ItemEntry>(); // sessionId → entry
+  const sessionLabel = new Map<string, string>();
+
+  for (const ses of sessions) {
+    const month = monthOfIso(ses.date);
+    const st = students.get(ses.studentId);
+    const name = normalizeName(st?.name ?? '') || 'Học sinh';
+    const key = `${ses.studentId}:${month}`;
+    let itemId = convertedItem.get(key);
+    if (!itemId) {
+      const md = work(month);
+      const items = md.items as PlanItem[];
+      const want = fold(name);
+      const hit = items.find((it) => isObj(it) && it.section === 'income' && fold(normalizeName(String(it.label ?? ''))) === want);
+      if (hit) {
+        itemId = hit.id;
+        if (!hit.tracksEntries) md.items = items.map((it) => (it === hit ? { ...it, tracksEntries: true } : it));
+      } else {
+        itemId = `ti:${ses.studentId}:${month}`;
+        let groups = md.groups ? [...md.groups] : [...V6_DEFAULT_GROUPS];
+        let gid = groups.find((g) => g.id === G_INCOME_FIXED && g.section === 'income')?.id ?? groups.find((g) => g.section === 'income')?.id;
+        if (!gid) {
+          groups = [{ ...V6_INCOME_GROUP }, ...groups];
+          gid = V6_INCOME_GROUP.id;
+        }
+        const rt = st?.rate;
+        const rate = validRate(rt) ? rt : 0;
+        const item: PlanItem = {
+          id: itemId,
+          section: 'income',
+          sourceText: name,
+          label: name,
+          unitAmount: rate,
+          quantity: 1,
+          amount: 0,
+          priority: 0,
+          isRemainder: false,
+          dateRule: { kind: 'none' },
+          graceDays: 0,
+          autopay: false,
+          currency: 'VND',
+          fxBufferPct: 0,
+          dateIsGuess: false,
+          groupId: gid,
+          tracksEntries: true,
+        };
+        if (!items.some((it) => isObj(it) && it.id === itemId)) md.items = [...items, item];
+        md.groups = groups;
+      }
+      convertedItem.set(key, itemId);
+    }
+    const pay = ses.paymentId ? payments.get(ses.paymentId) : undefined;
+    const note = typeof ses.note === 'string' ? ses.note.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    const e: ItemEntry = {
+      id: `te:${ses.id}`,
+      itemId,
+      monthId: month,
+      date: ses.date,
+      amount: Number.isSafeInteger(ses.rate) && ses.rate >= 0 ? ses.rate : 0,
+      ...(note ? { note } : {}),
+      received: !!pay,
+      ...(pay && validDate(pay.date) ? { receivedAt: pay.date } : {}),
+    };
+    newEntries.push(e);
+    entryOf.set(ses.id, e);
+    sessionLabel.set(ses.id, name);
+  }
+
+  // ── Sổ phát sinh: giữ số dư ──
+  let ledger = objs<LedgerEntry>(r.ledger);
+  let splits: Record<string, SplitSnapshot> = isObj(r.splits) ? { ...(r.splits as Record<string, SplitSnapshot>) } : {};
+  const paidBy = new Map<string, LSession[]>();
+  for (const ses of sessions) if (ses.paymentId && payments.has(ses.paymentId)) paidBy.set(ses.paymentId, [...(paidBy.get(ses.paymentId) ?? []), ses]);
+  const have = new Set(ledger.map((e) => e.id));
+  const add: LedgerEntry[] = [];
+  const drop = new Set<string>();
+  for (const [pid, list] of paidBy) {
+    const p = payments.get(pid)!;
+    const lump = p.entryId ? ledger.find((e) => e.id === p.entryId && e.kind === 'income') : undefined;
+    let date: ISODate | undefined;
+    let monthId: MonthId | undefined;
+    let total = 0;
+    if (lump && lump.kind === 'income') {
+      date = lump.date;
+      monthId = lump.monthId;
+      total = lump.amount;
+      drop.add(lump.id);
+      delete splits[`extra:${p.entryId}`];
+    } else if (!p.entryId && Array.isArray(p.legacyOccIds) && p.legacyOccIds.length && validDate(p.date)) {
+      date = p.date;
+      monthId = monthOfIso(p.date);
+      total = Math.max(0, num(p.amount, 0));
+    } else {
+      // Không có bút toán nào ứng với lần thu này: tiền chưa từng vào số dư → các buổi về "chưa nhận".
+      for (const ses of list) {
+        const e = entryOf.get(ses.id);
+        if (e) {
+          const { receivedAt: _r, ...rest } = e;
+          void _r;
+          entryOf.set(ses.id, { ...rest, received: false });
+        }
+      }
+      continue;
+    }
+    let sum = 0;
+    for (const ses of list) {
+      const e = entryOf.get(ses.id);
+      if (!e) continue;
+      const id = `ent:${e.id}`;
+      sum += e.amount;
+      if (have.has(id)) continue;
+      have.add(id);
+      add.push({ kind: 'income', id, date, monthId, amount: e.amount, label: sessionLabel.get(ses.id) ?? 'Khoản thu' } satisfies ExtraIncome);
+    }
+    const diff = total - sum;
+    const cid = `conv:${p.id}`;
+    if (diff !== 0 && !have.has(cid)) {
+      have.add(cid);
+      if (diff > 0) add.push({ kind: 'income', id: cid, date, monthId, amount: diff, label: 'Điều chỉnh khi chuyển đổi' } satisfies ExtraIncome);
+      else add.push({ kind: 'adjust', id: cid, date, monthId, delta: diff, actual: 0, computed: -diff } satisfies BalanceAdjustment);
+    }
+  }
+  // Quỹ dự phòng → Chứng khoán (số dư giữ nguyên: bút toán chuyển vẫn trừ như trước).
+  ledger = [...ledger.filter((e) => !drop.has(e.id)).map((e) => (e.kind === 'transfer' && (e as { target?: string }).target !== 'stocks' ? ({ ...e, target: 'stocks' } as TransferOut) : e)), ...add];
+
+  for (const [id, sp] of Object.entries(splits)) {
+    if (!isObj(sp) || !Array.isArray(sp.rows)) continue;
+    const done = Array.isArray(sp.done) ? sp.done : [];
+    const rows = sp.rows.flatMap((row) => {
+      if (!isObj(row) || (row.kind as string) !== 'buffer') return [row];
+      return done.includes(row.key) ? [{ ...row, kind: 'stocks' as const }] : [];
+    });
+    if (rows.length !== sp.rows.length || rows.some((x, i) => x !== sp.rows[i])) splits[id] = { ...sp, rows };
+  }
+
+  const closedMonths: Record<string, unknown> = {};
+  for (const [k, c] of Object.entries(isObj(r.closedMonths) ? r.closedMonths : {})) {
+    if (!isObj(c) || !('buffer' in c)) {
+      closedMonths[k] = c;
+      continue;
+    }
+    const { buffer, ...rest } = c;
+    closedMonths[k] = { ...rest, stocks: num(c.stocks, 0) + num(buffer, 0) };
+  }
+
+  const settings = { ...(isObj(r.settings) ? r.settings : {}) };
+  delete settings.bufferPct;
+  delete settings.bufferTarget;
+
+  const have2 = new Set(objs<ItemEntry>(r.entries).map((e) => e.id));
+  const out: Record<string, unknown> = {
+    ...r,
+    months,
+    ledger,
+    splits,
+    closedMonths,
+    settings,
+    entries: [...objs<ItemEntry>(r.entries), ...[...entryOf.values()].filter((e) => !have2.has(e.id))],
+    schemaVersion: 6,
+  };
+  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete out[k];
+  return out;
 }
 
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */
@@ -405,21 +647,23 @@ export function migrate(raw: unknown): AppState {
   if (v < 3) r = v2to3(r);
   if (v < 4) r = v3to4(r);
   if (v < 5) r = v4to5(r);
+  if (v < 6) r = v5to6(r);
   const settings = isObj(r.settings) ? (r.settings as Partial<Settings>) : {};
-  return {
+  const out: AppState = {
     ...base,
     ...(r as Partial<AppState>),
     balance: num(r.balance, 0),
-    bufferSaved: num(r.bufferSaved, 0),
     // Phần tử rác (null, số…) trong mảng làm sập mọi phép tính sau đó → bỏ; phần tử hợp lệ giữ nguyên.
     ledger: objs<LedgerEntry>(r.ledger),
     overrides: isObj(r.overrides) ? (r.overrides as DateOverrides) : {},
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
     sessions: objs<SessionLog>(r.sessions),
-    students: objs<Student>(r.students),
-    teachSessions: objs<TeachSession>(r.teachSessions),
-    teachPayments: objs<TeachPayment>(r.teachPayments),
+    entries: objs<ItemEntry>(r.entries),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };
+  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete (out as unknown as Record<string, unknown>)[k];
+  delete (out.settings as unknown as Record<string, unknown>).bufferPct;
+  delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
+  return out;
 }

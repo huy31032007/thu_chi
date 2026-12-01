@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/app/storage', () => ({ loadRaw: async () => null, saveRaw: async () => undefined }));
 
 import { effectiveItems } from '../src/app/derive';
-import { emptyState, type AppState } from '../src/app/migrate';
+import { emptyState, migrate, type AppState } from '../src/app/migrate';
 import { addSession, applyRemoteState, copyFromMonth, deleteGroup, deleteItem, getState, onCommit, undo } from '../src/app/state';
 import { GROUP_EXPENSE_EDU, makePlanItem } from '../src/core/plan';
 import { sessionsDoneMap } from '../src/core/sessions';
@@ -77,186 +77,104 @@ describe('xoá khoản / thư mục kéo theo buổi đã ghi; hoàn tác khôi 
   });
 });
 
-// ───────────── Đi dạy: thu tiền chạm vào số dư ─────────────
+// ───────────── Chốt tháng, chia tiền, tiền về ngoài kế hoạch (không còn quỹ dự phòng) ─────────────
 import {
-  addStudent,
-  addTeachSession,
+  addItemEntry,
   applyMonthClose,
-  collectTeaching,
   monthClose,
-  deleteStudent,
-  deleteTeachSession,
-  revertTeachPayment,
+  receiveExtra,
+  toggleEntryReceived,
   toggleSplitRow,
   unreceiveExtra,
-  updateStudent,
-  updateTeachSession,
 } from '../src/app/state';
 
-describe('Đi dạy', () => {
+describe('chốt tháng với buổi con', () => {
   const T = '2026-12-10';
-  const fresh = () => applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01' });
-  const setup = (n = 3) => {
-    fresh();
-    expect(addStudent('An', '160', T)).toEqual({ ok: true });
-    const id = getState().students[0].id;
-    for (let i = 0; i < n; i++) addTeachSession(id, T, `2026-12-0${i + 1}`);
-    return id;
+  const M = '2026-12';
+  const teach: PlanItem = {
+    ...makePlanItem({ section: 'income', sourceText: 'Dạy An', label: 'Dạy An', unitAmount: 160 * K, quantity: 1, amount: 0 }, 'an'),
+    groupId: 'thu-co-dinh',
+    dateRule: { kind: 'none' },
+    dateIsGuess: false,
   };
+  const fresh = () => applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01', months: { [M]: { id: M, items: [teach] } } });
 
-  it('thêm học sinh: kiểm tra đầu vào, không trùng tên', () => {
+  it('tiền buổi đã nhận vào Thu thực tế đúng một lần (theo ngày nhận); Thu kế hoạch = tổng các buổi', () => {
     fresh();
-    expect(addStudent('', '160', T)).toMatchObject({ ok: false, field: 'name' });
-    expect(addStudent('An', 'abc', T)).toMatchObject({ ok: false, field: 'rate' });
-    expect(addStudent('An', '0', T)).toMatchObject({ ok: false });
-    expect(addStudent('An', '160k', T)).toEqual({ ok: true });
-    expect(addStudent(' an ', '200', T)).toMatchObject({ ok: false, field: 'name' });
-    expect(addStudent('x'.repeat(61), '160', T)).toMatchObject({ ok: false, field: 'name' }); // tên quá dài: lỗi ở ô tên, không phải ô giá
-    expect(getState().students[0].rate).toBe(160 * K);
-  });
-
-  it('chấm buổi: mặc định hôm nay, dạy bù ngày khác kèm ghi chú, ngày sai bị từ chối', () => {
-    const id = setup(0);
-    expect(addTeachSession(id, T)).toEqual({ ok: true });
-    expect(addTeachSession(id, T, '2026-12-03', 'dạy bù')).toEqual({ ok: true });
-    expect(addTeachSession(id, T, '2026-13-40')).toMatchObject({ ok: false, field: 'date' });
-    const ss = getState().teachSessions;
-    expect(ss.map((s) => [s.date, s.note, s.rate])).toEqual([[T, undefined, 160 * K], ['2026-12-03', 'dạy bù', 160 * K]]);
-  });
-
-  it('thu tiền: số dư tăng đúng, buổi thành Đã thu, có bảng chia; hoàn lại trả đủ', () => {
-    const id = setup(3);
-    const ids = getState().teachSessions.map((s) => s.id);
-    const r = collectTeaching(id, ids.slice(0, 2), T);
-    expect(r.ok).toBe(true);
-    let s = getState();
-    expect(s.balance).toBe(1_000 * K + 320 * K);
-    expect(s.teachSessions.filter((x) => x.paymentId).length).toBe(2);
-    expect(s.teachPayments).toHaveLength(1);
-    expect(s.ledger.filter((e) => e.kind === 'income')).toHaveLength(1);
-    expect(r.ok && s.splits[r.splitId]).toBeTruthy();
-    // không thu lại buổi đã thu
-    expect(collectTeaching(id, [ids[0]], T)).toMatchObject({ ok: false });
-    expect(getState().balance).toBe(1_320 * K);
-    expect(revertTeachPayment(s.teachPayments[0].id)).toBe(true);
-    s = getState();
-    expect(s.balance).toBe(1_000 * K);
-    expect(s.teachSessions.some((x) => x.paymentId)).toBe(false);
-    expect(s.teachPayments).toEqual([]);
-    expect(s.ledger).toEqual([]);
-    expect(Object.keys(s.splits)).toEqual([]);
-  });
-
-  it('hoàn lại khi đã chuyển một phần vào quỹ: số dư và quỹ về đúng', () => {
-    const id = setup(2);
-    const r = collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
-    if (!r.ok) throw new Error(r.message);
-    const sp = getState().splits[r.splitId];
-    const row = sp.rows.find((x) => x.kind === 'buffer' || x.kind === 'stocks');
-    if (row) toggleSplitRow(r.splitId, row.key, T);
-    revertTeachPayment(getState().teachPayments[0].id);
-    const s = getState();
-    expect([s.balance, s.bufferSaved, s.ledger.length]).toEqual([1_000 * K, 0, 0]);
-  });
-
-  it('"Bỏ đánh dấu đã nhận" ở bảng chia của lần thu cũng hoàn lại cả lần thu', () => {
-    const id = setup(2);
-    const r = collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
-    if (!r.ok) throw new Error(r.message);
-    unreceiveExtra(r.splitId);
-    const s = getState();
-    expect([s.balance, s.teachPayments.length, s.teachSessions.some((x) => x.paymentId)]).toEqual([1_000 * K, 0, false]);
-  });
-
-  it('hoàn tác (Undo) lần thu khôi phục nguyên trạng', () => {
-    const id = setup(2);
-    const before = getState();
-    collectTeaching(id, getState().teachSessions.map((s) => s.id), T);
-    expect(undo(lastToken)).toBe(true);
-    expect(getState()).toBe(before);
-  });
-
-  it('buổi đã thu không sửa/xoá được; học sinh đã có lần thu chỉ ẩn được', () => {
-    const id = setup(2);
-    const ss = getState().teachSessions;
-    collectTeaching(id, [ss[0].id], T);
-    expect(deleteTeachSession(ss[0].id)).toBe(false);
-    expect(updateTeachSession(ss[0].id, { note: 'x' })).toMatchObject({ ok: false });
-    expect(updateTeachSession(ss[1].id, { date: '2026-12-08', note: ' bù ' })).toEqual({ ok: true });
-    expect(getState().teachSessions.find((x) => x.id === ss[1].id)).toMatchObject({ date: '2026-12-08', note: 'bù' });
-    expect(deleteTeachSession(ss[1].id)).toBe(true);
-    expect(deleteStudent(id)).toBe(false);
-    expect(updateStudent(id, { archived: true })).toEqual({ ok: true });
-    expect(getState().students[0].archived).toBe(true);
-  });
-
-  it('hoàn lại lần thu chuyển từ bản cũ (tiền vào qua "đã nhận"): bỏ đánh dấu đó, số dư giảm đúng số đã nhận', () => {
-    const st = { id: 'st:an:160000', name: 'An', rate: 160 * K, createdAt: '2026-10-01' };
-    const occ = '2026-10:a10:0';
-    const legacy: AppState = {
-      ...emptyState(),
-      balance: 2_000 * K,
-      students: [st],
-      teachSessions: [{ id: 'ts:l1:0', studentId: st.id, date: '2026-10-05', rate: 160 * K, paymentId: 'tp:2026-10:a10' }],
-      teachPayments: [{ id: 'tp:2026-10:a10', studentId: st.id, date: '2026-10-30', amount: 640 * K, sessionIds: ['ts:l1:0'], entryId: '', legacyOccIds: [occ] }],
-      status: { [occ]: { state: 'done', amount: 640 * K }, 'x:y:0': { state: 'done', amount: 1 } },
-      splits: { [occ]: { inflowOccId: occ, monthId: '2026-10', label: 'Dạy', received: 640 * K, rows: [], done: [], waiting: null, createdAt: '2026-10-30' } },
-    };
-    applyRemoteState(legacy);
-    expect(revertTeachPayment('tp:2026-10:a10')).toBe(true);
-    const s = getState();
-    expect(s.balance).toBe(1_360 * K);
-    expect(Object.keys(s.status)).toEqual(['x:y:0']);
-    expect(s.splits).toEqual({});
-    expect(s.teachSessions[0].paymentId).toBeUndefined();
-    expect(s.teachPayments).toEqual([]);
-    expect(undo(lastToken)).toBe(true);
-    expect(getState()).toBe(legacy);
-  });
-
-  it('chốt tháng: tiền dạy đã thu tính một lần vào Thu thực tế (theo ngày thu); Thu kế hoạch tính theo ngày dạy', () => {
-    const id = setup(0);
-    addTeachSession(id, T, '2026-11-28'); // dạy tháng 11, thu tháng 12
-    addTeachSession(id, T, '2026-12-02');
-    addTeachSession(id, T, '2026-12-03'); // chưa thu
-    const ss = getState().teachSessions;
-    collectTeaching(id, [ss[0].id, ss[1].id], T);
-    const dec = monthClose('2026-12', T);
+    addItemEntry('an', M, T, '160', { date: '2026-11-28' });
+    addItemEntry('an', M, T, '160', { date: '2026-12-02', received: true });
+    addItemEntry('an', M, T, '160', { date: '2026-12-03' }); // chưa nhận
+    toggleEntryReceived(getState().entries[0].id, T);
+    const dec = monthClose(M, T);
     expect(dec.actualIncome).toBe(320 * K);
-    expect(dec.plannedIncome).toBe(320 * K); // 2 buổi dạy trong tháng 12 (đã thu hay chưa)
-    expect(monthClose('2026-11', T).actualIncome).toBe(0);
-    expect(monthClose('2026-11', T).plannedIncome).toBe(160 * K);
+    expect(dec.plannedIncome).toBe(480 * K);
   });
 
-  it('chốt tháng: lần thu dạy chuyển từ bản cũ vẫn vào Thu thực tế; chốt hai lần không chuyển tiền hai lần', () => {
-    const occ = '2026-12:a:0';
-    applyRemoteState({
-      ...emptyState(),
-      balance: 5_000 * K,
-      students: [{ id: 'st', name: 'An', rate: 160 * K, createdAt: '2026-12-01' }],
-      teachSessions: [{ id: 'ts', studentId: 'st', date: '2026-12-02', rate: 160 * K, paymentId: 'tp' }],
-      teachPayments: [{ id: 'tp', studentId: 'st', date: '2026-12-05', amount: 640 * K, sessionIds: ['ts'], entryId: '', legacyOccIds: [occ] }],
-      status: { [occ]: { state: 'done', amount: 640 * K } },
-    });
-    expect(monthClose('2026-12', T).actualIncome).toBe(640 * K);
-    applyMonthClose('2026-12', T, 'split');
+  it('chốt tháng chia phần dư: chỉ chuyển chứng khoán; chốt hai lần không chuyển hai lần', () => {
+    fresh();
+    addItemEntry('an', M, T, '600', { received: true });
+    applyMonthClose(M, T, 'split');
     const once = getState();
-    applyMonthClose('2026-12', T, 'split');
+    const c = once.closedMonths[M];
+    expect(c).toMatchObject({ choice: 'split', stocks: c.leftover });
+    expect(c).not.toHaveProperty('buffer');
+    expect(c.stocks).toBeGreaterThan(0);
+    expect(once.ledger.filter((e) => e.kind === 'transfer').map((e) => [e.id, e.kind === 'transfer' ? e.target : ''])).toEqual([[`close:${M}:stocks`, 'stocks']]);
+    expect(once.balance).toBe(1_600 * K - c.stocks);
+    applyMonthClose(M, T, 'split');
     expect(getState()).toBe(once);
   });
 
-  it('đổi đơn giá: buổi chưa thu đổi theo, buổi đã thu giữ nguyên; xoá học sinh chưa thu tiền', () => {
-    const id = setup(3);
-    const ss = getState().teachSessions;
-    collectTeaching(id, [ss[0].id], T);
-    expect(updateStudent(id, { rateText: '180' })).toEqual({ ok: true });
-    expect(getState().teachSessions.map((x) => x.rate / K)).toEqual([160, 180, 180]);
-    expect(updateStudent(id, { rateText: '' })).toMatchObject({ ok: false, field: 'rate' });
-    fresh();
-    addStudent('Bình', '100', T);
-    const b = getState().students[0].id;
-    addTeachSession(b, T);
-    expect(deleteStudent(b)).toBe(true);
-    expect([getState().students.length, getState().teachSessions.length]).toEqual([0, 0]);
+  it('đề xuất chuyển KHÔNG nới theo công thức Tiêu được mới: vẫn giới hạn bởi dự phóng có khoản chi hạn sau', () => {
+    const rent = { ...makePlanItem({ section: 'expense', sourceText: 'thuê 900', label: 'thuê', unitAmount: 900 * K, quantity: 1, amount: 900 * K }, 'rent'), groupId: 'chi-co-dinh', dateRule: { kind: 'day' as const, day: 25 }, priority: 0 as const };
+    applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01', months: { [M]: { id: M, items: [teach, rent] } } });
+    addItemEntry('an', M, T, '1000', { received: true }); // số dư 2.000k, thuê 900k chưa tới hạn
+    const c = monthClose(M, T);
+    // Tiêu được hôm nay (không trừ khoản hạn sau) = 2.000 − 200 = 1.800k; dự phóng giữ 900k thuê → tối đa chuyển 900k
+    expect(c.actualNet).toBe(1_000 * K);
+    expect(c.leftover).toBe(900 * K);
+  });
+});
+
+describe('tiền về ngoài kế hoạch + bảng chia (không còn quỹ dự phòng)', () => {
+  const T = '2026-12-10';
+  it('bảng chia chỉ có hàng chứng khoán; chuyển/bỏ chuyển cộng trừ số dư đúng', () => {
+    const items = [
+      makePlanItem({ section: 'income', sourceText: 'lương', label: 'lương', unitAmount: 5000 * K, quantity: 1, amount: 5000 * K }, 'sal'),
+      makePlanItem({ section: 'allocation', sourceText: 'Chứng khoán', label: 'Chứng khoán', unitAmount: 0, quantity: 1, amount: 0 }, 'ck'),
+    ].map((i) => (i.section === 'allocation' ? { ...i, isRemainder: true } : { ...i, dateRule: { kind: 'none' as const } }));
+    applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01', months: { '2026-12': { id: '2026-12', items } } });
+    const occId = receiveExtra('thưởng', 1_000 * K, T);
+    let s = getState();
+    const sp = s.splits[occId];
+    expect(sp.rows.some((r) => (r.kind as string) === 'buffer')).toBe(false);
+    expect(s.balance).toBe(2_000 * K);
+    const stocks = sp.rows.find((r) => r.kind === 'stocks');
+    if (stocks) {
+      toggleSplitRow(occId, stocks.key, T);
+      expect(getState().balance).toBe(2_000 * K - stocks.amount);
+      toggleSplitRow(occId, stocks.key, T);
+      expect(getState().balance).toBe(2_000 * K);
+    }
+    unreceiveExtra(occId);
+    s = getState();
+    expect([s.balance, s.splits[occId], s.ledger.length]).toEqual([1_000 * K, undefined, 0]);
+  });
+
+  it('dữ liệu cũ đã migrate: hàng chia "buffer" (nay là chứng khoán) bỏ-chuyển gỡ đúng bút toán, số dư trả lại', () => {
+    const s0 = migrate({
+      schemaVersion: 5,
+      balance: 693_000,
+      months: {},
+      splits: {
+        o: { inflowOccId: 'o', monthId: '2026-12', label: 'x', received: 10, createdAt: T, waiting: null, rows: [{ key: 'buffer', kind: 'buffer', label: 'Quỹ dự phòng', sub: '', amount: 7_000 }], done: ['buffer'] },
+      },
+      ledger: [{ kind: 'transfer', id: 'split:o:buffer', date: T, monthId: '2026-12', target: 'buffer', amount: 7_000 }],
+    });
+    applyRemoteState(s0);
+    toggleSplitRow('o', 'buffer', T);
+    expect([getState().balance, getState().ledger.length, getState().splits.o.done]).toEqual([700_000, 0, []]);
+    toggleSplitRow('o', 'buffer', T);
+    expect([getState().balance, getState().ledger[0]]).toMatchObject([693_000, { target: 'stocks', amount: 7_000 }]);
   });
 });

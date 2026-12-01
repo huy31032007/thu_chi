@@ -327,7 +327,7 @@ export function DeficitSheet({ s, t, onClose }: { s: AppState; t: ISODate; onClo
         </section>
       )}
       {r.shortfall && r.fixes.length === 0 && (
-        <p>Không có khoản linh hoạt nào đang giữ tiền và không có khoản không bắt buộc để dời. Cân nhắc giữ lại tiền từ tháng trước hoặc dùng quỹ dự phòng.</p>
+        <p>Không có khoản linh hoạt nào đang giữ tiền và không có khoản không bắt buộc để dời. Cân nhắc giữ lại tiền từ tháng trước hoặc chuyển bớt tiền từ chứng khoán về.</p>
       )}
       {moved.length > 0 && (
         <section class="group">
@@ -387,7 +387,7 @@ export function CloseMonthSheet({ s, t, month, onClose }: { s: AppState; t: ISOD
           </div>
           {row('Chi trong ngân sách linh hoạt', c.quickInBudget)}
           {row('Chi đột xuất', c.quickUnplanned)}
-          {row('Đã chuyển quỹ + chứng khoán', c.transferred.buffer + c.transferred.stocks)}
+          {row('Đã chuyển chứng khoán', c.transferred.stocks)}
           {c.adjustments !== 0 && row('Điều chỉnh đối soát', c.adjustments)}
           <div class="day-total">
             <span>Dư thực tế</span>
@@ -405,7 +405,7 @@ export function CloseMonthSheet({ s, t, month, onClose }: { s: AppState; t: ISOD
       {closed ? (
         <p>
           Đã chốt ngày {ddmm(closed.at)}:{' '}
-          {closed.choice === 'split' ? `chuyển ${fmtK(closed.buffer)} vào quỹ, ${fmtK(closed.stocks)} vào chứng khoán.` : 'giữ phần dư làm số dư đầu tháng mới.'}
+          {closed.choice === 'split' ? `chuyển ${fmtK(closed.stocks)} vào chứng khoán.` : 'giữ phần dư làm số dư đầu tháng mới.'}
         </p>
       ) : c.leftover > 0 ? (
         <>
@@ -413,7 +413,7 @@ export function CloseMonthSheet({ s, t, month, onClose }: { s: AppState; t: ISOD
             Có thể phân bổ <b class="num">{fmtK(c.leftover)}</b> mà không làm hụt khoản sắp tới.
           </p>
           <button class="btn" onClick={() => (applyMonthClose(month, t, 'split'), onClose())}>
-            Quỹ {fmtK(c.suggestion.buffer)} · Chứng khoán {fmtK(c.suggestion.stocks)}
+            Chuyển {fmtK(c.leftover)} sang Chứng khoán
           </button>
           <button class="btn gray" onClick={() => (applyMonthClose(month, t, 'carry'), onClose())}>
             Cộng dồn vào số dư tháng sau

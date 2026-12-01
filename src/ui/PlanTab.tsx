@@ -4,9 +4,10 @@ import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { effectiveItems, summaryOf, teachingOf } from '../app/derive';
+import { effectiveItems, summaryOf } from '../app/derive';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconTeach, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { IncomeRow, EntrySheet, type EntrySheetState } from './IncomeRow';
 import { SessionControls, sessionSummary } from './SessionControls';
 
 interface Props {
@@ -17,7 +18,6 @@ interface Props {
   onEdit: (id: string) => void;
   onPaste: () => void;
   onClose: () => void;
-  onOpenTeach: () => void;
 }
 
 type GroupEdit = { mode: 'new'; section: 'income' | 'expense' } | { mode: 'edit'; group: PlanGroup; count: number; last: boolean };
@@ -176,7 +176,7 @@ function GroupAdder({ month, group }: { month: MonthId; group: PlanGroup }) {
   );
 }
 
-export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpenTeach }: Props) {
+export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Props) {
   const raw = s.months[month]?.items ?? [];
   // Có số buổi thực tế (khoản theo buổi: tiền tự nhảy theo buổi đã ghi).
   const items = raw.length ? effectiveItems(s, month) : [];
@@ -184,12 +184,13 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpen
   const prev = addMonths(month, -1);
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
-  const teach = teachingOf(s, month);
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [openEntries, setOpenEntries] = useState<Record<string, boolean>>({});
+  const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
   const [view, setView] = useState<PlanViewOptions>(DEFAULT_VIEW);
   const filtered = isFiltered(view);
-  // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Quỹ & Đầu tư không bị lọc).
+  // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Đầu tư không bị lọc).
   const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups);
   let shownTotal = 0;
 
@@ -270,31 +271,32 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpen
               </div>
               {open && (
                 <div class="folder-list" id={bodyId}>
-                  {xs.map((it) => line(it, undefined, timesText(it, verb), true))}
+                  {xs.map((it) =>
+                    section === 'income' ? (
+                      <IncomeRow
+                        key={it.id}
+                        s={s}
+                        it={it}
+                        month={month}
+                        t={t}
+                        sub={timesText(it, verb)}
+                        open={!!openEntries[it.id]}
+                        onOpen={(v) => setOpenEntries((o) => ({ ...o, [it.id]: v }))}
+                        onEdit={() => onEdit(it.id)}
+                        onDelete={() => deleteItem(month, it)}
+                        onSheet={setEntrySheet}
+                        tags={<Tags it={it} />}
+                      />
+                    ) : (
+                      line(it, undefined, timesText(it, verb), true)
+                    ),
+                  )}
                   {!filtered && <GroupAdder month={month} group={g} />}
                 </div>
               )}
             </section>
           );
         })}
-        {section === 'income' && !filtered && (teach.rows.length > 0 || teach.month.total > 0) && (
-          <button class="folder teach-line" onClick={onOpenTeach} aria-label={`Đi dạy, ${teach.month.count} buổi, ${fmtK(teach.month.total)}. Mở tab Đi dạy`}>
-            <span class="folder-icon income" aria-hidden="true">
-              <IconTeach />
-            </span>
-            <span class="folder-body">
-              <span class="folder-name">Đi dạy · {teach.month.count} buổi</span>
-              <span class="folder-meta">Tự tính từ tab Đi dạy</span>
-            </span>
-            <span class="amt-cell">
-              <NoteNum v={teach.month.total} class="amt math" />
-              <span class="unit">k</span>
-            </span>
-            <span class="folder-chev" aria-hidden="true">
-              <IconChevron size={18} />
-            </span>
-          </button>
-        )}
         {!filtered && (
           <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
             <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
@@ -350,9 +352,6 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpen
                   <span>Hứng dư</span>
                   <b>{fmtK(Math.max(0, sum.remainder))}</b>
                   <span aria-hidden="true">→</span>
-                  <span>Quỹ</span>
-                  <b>{fmtK(sum.split.buffer)}</b>
-                  <span aria-hidden="true">/</span>
                   <span>{rem.label}</span>
                   <b>{fmtK(sum.split.stocks)}</b>
                 </>
@@ -412,18 +411,11 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpen
       {items.length > 0 && (
         <section class="group">
           <h2 class="group-h">
-            <span>Quỹ & Đầu tư</span>
+            <span>Đầu tư</span>
           </h2>
           <div class="card">
             {rem ? (
               <>
-                <button class="row" onClick={() => onEdit(rem.id)}>
-                  <span class="grow">
-                    <span class="t">Quỹ dự phòng</span>
-                    <span class="s">{sum.split.buffer > 0 ? `${s.settings.bufferPct}% phần dư tới khi đủ mục tiêu` : 'Đã đủ mục tiêu'}</span>
-                  </span>
-                  <NoteNum v={sum.split.buffer} class="amt math" />
-                </button>
                 {line(rem, <NoteNum v={sum.split.stocks} class="amt math" />, 'Nhận phần còn lại, chuyển cuối cùng')}
               </>
             ) : (
@@ -440,6 +432,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpen
         </section>
       )}
 
+      {entrySheet && <EntrySheet state={entrySheet} t={t} onClose={() => setEntrySheet(null)} />}
       {groupEdit && <GroupSheet month={month} edit={groupEdit} onClose={() => setGroupEdit(null)} />}
     </main>
   );

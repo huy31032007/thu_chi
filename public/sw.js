@@ -4,7 +4,7 @@
 // - File tĩnh (tên có mã hash): dùng bản đã lưu trước.
 // - Mỗi lần tải được index.html mới: xoá JS/CSS bản cũ không còn dùng (tránh bộ nhớ đệm phình qua các lần cập nhật).
 // Dữ liệu thu chi KHÔNG đi qua đây: nó nằm trong IndexedDB trên máy.
-const CACHE = 'thu-chi-v5';
+const CACHE = 'thu-chi-v6';
 // Một số máy chủ gửi "Vary: Origin"; script module có header Origin nên phải bỏ qua Vary khi tra.
 const MATCH = { ignoreVary: true };
 const ASSET_RE = /(?:src|href)="(\.?\/?assets\/[^"]+)"/g;

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/app/storage', () => ({ loadRaw: async () => null, saveRaw: async () => undefined }));
 
-import { effectiveItems, summaryOf } from '../src/app/derive';
+import { effectiveItems, monthOccurrences, summaryOf } from '../src/app/derive';
 import { emptyState, type AppState } from '../src/app/migrate';
 import {
   addItemEntry,
@@ -19,7 +19,7 @@ import {
   updateItemEntry,
 } from '../src/app/state';
 import { mergeStates } from '../src/app/sync';
-import { applyEntries, entryLedgerId, entryStats, makeEntry, sortEntries, validateEntry } from '../src/core/entries';
+import { applyEntries, entryLedgerId, entryStats, makeEntry, repairEntries, sortEntries, validateEntry } from '../src/core/entries';
 import { makePlanItem } from '../src/core/plan';
 import type { PlanItem } from '../src/core/types';
 
@@ -208,5 +208,158 @@ describe('đồng bộ: hai máy cùng tích một buổi chỉ cộng một l�
     const remote = getState();
     const merged = mergeStates(base, local, remote);
     expect(merged.entries.map((e) => e.amount).sort()).toEqual([100 * K, 200 * K]);
+  });
+});
+
+describe('khoản thu có buổi con không sinh lần phát sinh', () => {
+  const occOf = () => monthOccurrences(getState(), M);
+  const dated = (): AppState => ({ ...seed(), months: { [M]: { id: M, items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
+
+  it('có buổi con thì bỏ lần phát sinh; xoá hết buổi thì quay lại', () => {
+    applyRemoteState(dated());
+    expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
+    addItemEntry('bao', M, T, '100');
+    expect(occOf()).toEqual([]);
+    deleteItemEntry(getState().entries[0].id);
+    expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
+  });
+
+  it('chỉ ảnh hưởng tháng có buổi (tháng khác của cùng khoản mượn vẫn sinh)', () => {
+    const base = dated();
+    applyRemoteState({ ...base, months: { ...base.months, '2027-01': { id: '2027-01', items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
+    addItemEntry('bao', M, T, '100');
+    expect(monthOccurrences(getState(), '2027-01').map((o) => o.itemId)).toEqual(['bao']);
+  });
+
+  it('đã "nhận cả tháng" (status) thì từ chối thêm buổi, kèm thông báo; bỏ tích rồi thì thêm được', () => {
+    applyRemoteState(dated());
+    toggleItemReceived('bao', M, T);
+    const r = addItemEntry('bao', M, T, '100');
+    expect(r).toEqual({ ok: false, field: 'amount', message: 'Khoản này đã đánh dấu đã nhận cả tháng. Bỏ tích trước khi thêm từng buổi.' });
+    expect(getState().entries).toEqual([]);
+    toggleItemReceived('bao', M, T);
+    expect(addItemEntry('bao', M, T, '100')).toEqual({ ok: true });
+  });
+
+  it('status của tháng khác không chặn', () => {
+    applyRemoteState({ ...dated(), status: { '2026-11:bao:0': { state: 'done', amount: 1, at: '2026-11-05' } } });
+    expect(addItemEntry('bao', M, T, '100')).toEqual({ ok: true });
+  });
+});
+
+describe('addItemEntry với received: một bước hoàn tác', () => {
+  it('thêm và nhận luôn: số dư cộng, bút toán ent:<id>, ngày nhận = t', () => {
+    expect(addItemEntry('bao', M, T, '160', { date: '2026-12-03', received: true })).toEqual({ ok: true });
+    const s = getState();
+    const e = s.entries[0];
+    expect([s.balance, e.received, e.receivedAt, e.date]).toEqual([1_160 * K, true, T, '2026-12-03']);
+    expect(s.ledger).toHaveLength(1);
+    expect(s.ledger[0]).toMatchObject({ kind: 'income', id: entryLedgerId(e.id), amount: 160 * K, date: T, monthId: M });
+  });
+
+  it('một lần Hoàn tác gỡ cả buổi lẫn tiền', () => {
+    const before = getState();
+    addItemEntry('bao', M, T, '160', { received: true });
+    expect(undo(lastToken)).toBe(true);
+    expect(getState()).toBe(before);
+  });
+
+  it('nhận luôn rồi xoá buổi: tiền trả lại', () => {
+    addItemEntry('bao', M, T, '160', { received: true });
+    deleteItemEntry(getState().entries[0].id);
+    expect([getState().balance, getState().ledger.length]).toEqual([1_000 * K, 0]);
+  });
+});
+
+describe('repairEntries (chuẩn hoá sau khi gộp)', () => {
+  const inc = (id: string, amount: number, date = T) => ({ kind: 'income' as const, id, date, monthId: M, amount, label: 'Dạy bảo' });
+  const st = (over: Partial<AppState> = {}): AppState => ({ ...seed(), ...over });
+  const got = { ...makeEntry('a', 'bao', M, T, 100 * K), received: true, receivedAt: '2026-12-11' };
+  const not = makeEntry('b', 'bao', M, T, 50 * K);
+
+  it('không có gì lệch → trả lại đúng đối tượng cũ', () => {
+    const s = st({ entries: [got, not], ledger: [inc('ent:a', 100 * K, '2026-12-11')] });
+    expect(repairEntries(s)).toBe(s);
+  });
+
+  it('buổi đã nhận mà thiếu bút toán → thêm (ngày = receivedAt); idempotent', () => {
+    const r = repairEntries(st({ entries: [got] }));
+    expect(r.ledger).toEqual([{ kind: 'income', id: 'ent:a', date: '2026-12-11', monthId: M, amount: 100 * K, label: 'Dạy bảo' }]);
+    expect(repairEntries(r)).toBe(r);
+  });
+
+  it('buổi chưa nhận mà còn bút toán → gỡ; bút toán mồ côi → gỡ; bút toán khác id không đụng', () => {
+    const other = inc('conv:x', 5);
+    const r = repairEntries(st({ entries: [not], ledger: [inc('ent:b', 50 * K), inc('ent:ghost', 9), other] }));
+    expect(r.ledger).toEqual([other]);
+  });
+
+  it('số tiền bút toán khác buổi → sửa theo buổi, giữ ngày', () => {
+    const r = repairEntries(st({ entries: [got], ledger: [inc('ent:a', 70 * K, '2026-12-03')] }));
+    expect(r.ledger).toEqual([inc('ent:a', 100 * K, '2026-12-03')]);
+  });
+
+  it('buổi trỏ tới khoản không còn ở tháng nào → bỏ buổi và bút toán của nó', () => {
+    const lost = { ...got, id: 'z', itemId: 'gone' };
+    const r = repairEntries(st({ entries: [got, lost], ledger: [inc('ent:a', 100 * K), inc('ent:z', 100 * K)] }));
+    expect(r.entries.map((e) => e.id)).toEqual(['a']);
+    expect(r.ledger.map((e) => e.id)).toEqual(['ent:a']);
+  });
+
+  it('bút toán trùng id chỉ giữ một', () => {
+    const r = repairEntries(st({ entries: [got], ledger: [inc('ent:a', 100 * K), inc('ent:a', 100 * K)] }));
+    expect(r.ledger).toHaveLength(1);
+  });
+});
+
+describe('đồng bộ buổi con: gộp hai máy', () => {
+  const setup = () => {
+    applyRemoteState(seed());
+    addItemEntry('bao', M, T, '100');
+    return getState();
+  };
+
+  it('A tích, B sửa số tiền → số tiền mới, đã nhận, số dư theo số tiền mới', () => {
+    const base = setup();
+    const id = base.entries[0].id;
+    toggleEntryReceived(id, T);
+    const local = getState();
+    applyRemoteState(base);
+    updateItemEntry(id, { amountText: '150' });
+    const remote = getState();
+    const m = mergeStates(base, local, remote);
+    expect(m.entries[0]).toMatchObject({ amount: 150 * K, received: true });
+    expect(m.ledger).toEqual([expect.objectContaining({ id: entryLedgerId(id), amount: 150 * K })]);
+    expect(m.balance).toBe(1_150 * K);
+    expect(mergeStates(base, m, m)).toEqual(m);
+  });
+
+  it('A xoá buổi đã nhận, B sửa số tiền → giữ bản sửa của B (buổi còn, đã nhận, tiền khớp)', () => {
+    const base0 = setup();
+    const id = base0.entries[0].id;
+    toggleEntryReceived(id, T);
+    const base = getState();
+    deleteItemEntry(id);
+    const local = getState();
+    applyRemoteState(base);
+    updateItemEntry(id, { amountText: '120' });
+    const remote = getState();
+    const m = mergeStates(base, local, remote);
+    expect(m.entries).toHaveLength(1);
+    expect(m.entries[0]).toMatchObject({ amount: 120 * K, received: true });
+    expect(m.balance).toBe(1_120 * K);
+    expect(m.ledger.filter((l) => l.id === entryLedgerId(id))).toHaveLength(1);
+  });
+
+  it('A xoá khoản thu, B tích một buổi của nó → buổi mồ côi và tiền của nó bị gỡ', () => {
+    const base = setup();
+    const id = base.entries[0].id;
+    deleteItem(M, baoItem);
+    const local = getState();
+    applyRemoteState(base);
+    toggleEntryReceived(id, T);
+    const remote = getState();
+    const m = mergeStates(base, local, remote);
+    expect([m.entries.length, m.ledger.length, m.balance]).toEqual([0, 0, 1_000 * K]);
   });
 });
