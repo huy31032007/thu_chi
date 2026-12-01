@@ -43,7 +43,7 @@ describe('buổi ghi trên kế hoạch mượn của tháng trước', () => {
     copyFromMonth('2026-11', '2026-12');
     const s = getState();
     const copied = s.months['2026-12'].items[0];
-    expect(copied.id).not.toBe('old-day');
+    expect(copied.id).toBe('old-day'); // tháng 12 đang mượn tháng 11 → giữ id khoản
     expect(sessionsDoneMap(s.sessions, '2026-12')).toEqual({ [copied.id]: 5 });
     const it = effectiveItems(s, '2026-12')[0];
     expect([it.sessionsDone, it.amount]).toEqual([5, 800 * K]);

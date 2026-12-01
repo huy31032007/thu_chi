@@ -5,7 +5,7 @@
 // - Object thường: gộp từng khoá.
 // - Mảng các object có `id` (khoản kế hoạch, thư mục, bút toán): gộp theo id, giữ thứ tự của máy chủ,
 //   khoản mới của máy này nối vào cuối.
-// - Đường dẫn "cộng dồn" (số dư, quỹ dự phòng): base + (thay đổi máy này) + (thay đổi máy chủ),
+// - Đường dẫn "cộng dồn" (tuỳ chọn `additive`): base + (thay đổi máy này) + (thay đổi máy chủ),
 //   vì mọi thao tác đều cộng/trừ vào số dư → không mất thao tác của máy nào.
 // - Xung đột thật (cả hai sửa cùng một giá trị): xoá vs sửa → giữ bản sửa; còn lại theo `prefer`.
 

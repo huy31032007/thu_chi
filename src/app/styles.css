@@ -1646,9 +1646,10 @@ h1[tabindex='-1']:focus {
 .orange {
   color: var(--orange-ink);
 }
-/* Toast khi đang mở sheet có thanh hành động cố định phía dưới. */
-.toast.in-sheet {
-  bottom: calc(env(safe-area-inset-bottom) + 84px);
+/* Sheet cục bộ (Thêm/Sửa buổi) mở trong tab: toast Hoàn tác không được đè lên ô nhập / nút Lưu.
+   Vẫn đọc qua vùng aria-live; đóng sheet là toast hiện lại nếu còn hạn. */
+.app:has(.scrim) .toast {
+  display: none;
 }
 /* Máy hẹp (iPhone SE 1, 320px): bỏ năm ở tiêu đề tháng để thanh trên không tràn ngang. */
 @media (max-width: 359px) {
@@ -1678,6 +1679,7 @@ h1[tabindex='-1']:focus {
   padding-left: 4px;
 }
 .amt-cell.got,
+.amt-cell.got .math,
 .ent-amt.got {
   color: var(--green-ink);
 }
@@ -1769,7 +1771,8 @@ h1[tabindex='-1']:focus {
   white-space: nowrap;
 }
 .ent-add-btn.ready {
-  background: var(--accent-press);
+  /* --gold (đất nung sâu): chữ trắng ≥4,5:1; --accent-press chỉ 3,8:1 ở nền sáng. */
+  background: var(--gold);
   color: var(--on-accent);
 }
 .ent-add-btn:active {
@@ -1851,7 +1854,7 @@ h1[tabindex='-1']:focus {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  background: var(--accent-press);
+  background: var(--gold);
   color: var(--on-accent);
   font-size: 0.9375rem;
   font-weight: 600;

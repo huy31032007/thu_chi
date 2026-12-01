@@ -445,6 +445,28 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
     for (const d of [pc, phone]) expect(d.get().balance).toBe(1_000_000 + 1_600_000 - 45_000);
   });
 
+  it('máy khác ghi chen ở mọi lượt thử → báo lỗi, không báo đã đồng bộ; hết chen thì lần sau đẩy được', async () => {
+    const { store, pc } = await setup();
+    const before = pc.engine.getStatus();
+    const realUpdate = store.update;
+    // Mỗi lần máy này ghi, "máy khác" vừa ghi trước một bản (cùng dữ liệu, phiên bản mới hơn).
+    store.update = async (id) => {
+      const cur = store.rows.get(id)!;
+      store.rows.set(id, { ...cur, version: cur.version + 1 });
+      return false;
+    };
+    pc.set((s) => ({ ...s, balance: s.balance - 45_000, ledger: [{ kind: 'expense', id: 'cafe', date: '2026-12-01', monthId: '2026-12', amount: 45_000, label: 'cafe', sourceText: 'cafe 45' }] }));
+    await pc.engine.syncNow();
+    const st = pc.engine.getStatus();
+    expect(st.kind).toBe('error');
+    expect(st.kind !== 'off' && st.lastSyncAt).toBe(before.kind !== 'off' && before.lastSyncAt);
+    store.update = realUpdate;
+    await pc.engine.syncNow();
+    expect(pc.engine.getStatus().kind).toBe('idle');
+    const rec = [...store.rows.values()][0];
+    expect(rec.version).toBeGreaterThan(1);
+  });
+
   it('tắt app ngay sau khi ghi lên máy chủ → mở lại không cộng đôi; phiên bản đã được lưu ngay', async () => {
     const { store, pc } = await setup();
     const saved: (SyncConfig | null)[] = [];

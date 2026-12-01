@@ -8,6 +8,7 @@ import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
+import { foldMonthStatus } from '../core/entries';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, PlanGroup, PlanItem, SessionLog, TransferOut, WalletTag } from '../core/types';
 
 export const SCHEMA_VERSION = 6;
@@ -439,9 +440,12 @@ export function v5to6(r: Record<string, unknown>): Record<string, unknown> {
   for (const x of objs<LStudent>(r.students)) if (typeof x.id === 'string') students.set(x.id, x);
   const payments = new Map<string, LPayment>();
   for (const x of objs<LPayment>(r.teachPayments)) if (typeof x.id === 'string') payments.set(x.id, x);
+  // Buổi trùng id (dữ liệu hỏng) chỉ giữ một: không thì một buổi bị cộng hai lần vào Σ đã thu → bút toán điều chỉnh sai → lệch sổ.
+  const seenSes = new Set<string>();
   const sessions = objs<LSession>(r.teachSessions)
     .filter((x) => typeof x.id === 'string' && typeof x.studentId === 'string' && validDate(x.date))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .filter((x) => !seenSes.has(x.id) && !!seenSes.add(x.id));
 
   /** Tháng đang làm việc: tháng chưa có kế hoạch riêng thì chép kế hoạch mượn của tháng trước (giữ nguyên những gì người dùng đang thấy). */
   const work = (k: string): MonthData => {
@@ -665,5 +669,6 @@ export function migrate(raw: unknown): AppState {
   for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete (out as unknown as Record<string, unknown>)[k];
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
-  return out;
+  // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).
+  return v < 6 ? foldMonthStatus(out) : out;
 }

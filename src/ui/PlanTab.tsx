@@ -20,6 +20,12 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * Trạng thái xem của tab (thư mục thu gọn, khu buổi đang mở, lọc/sắp xếp) giữ trong phiên:
+ * đổi sang Hôm nay/Lịch rồi quay lại không mất chỗ đang "chấm công". Không lưu vào dữ liệu.
+ */
+const mem: { collapsed: Record<string, boolean>; open: Record<string, boolean>; view: PlanViewOptions } = { collapsed: {}, open: {}, view: DEFAULT_VIEW };
+
 type GroupEdit = { mode: 'new'; section: 'income' | 'expense' } | { mode: 'edit'; group: PlanGroup; count: number; last: boolean };
 
 function Tags({ it }: { it: PlanItem }) {
@@ -185,10 +191,13 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [openEntries, setOpenEntries] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsedRaw] = useState(mem.collapsed);
+  const [openEntries, setOpenRaw] = useState(mem.open);
   const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
-  const [view, setView] = useState<PlanViewOptions>(DEFAULT_VIEW);
+  const [view, setViewRaw] = useState(mem.view);
+  const setCollapsed = (f: (c: Record<string, boolean>) => Record<string, boolean>) => setCollapsedRaw((c) => (mem.collapsed = f(c)));
+  const setOpenEntries = (f: (c: Record<string, boolean>) => Record<string, boolean>) => setOpenRaw((c) => (mem.open = f(c)));
+  const setView = (f: PlanViewOptions | ((v: PlanViewOptions) => PlanViewOptions)) => setViewRaw((v) => (mem.view = typeof f === 'function' ? f(v) : f));
   const filtered = isFiltered(view);
   // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Đầu tư không bị lọc).
   const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups);
@@ -280,8 +289,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         month={month}
                         t={t}
                         sub={timesText(it, verb)}
-                        open={!!openEntries[it.id]}
-                        onOpen={(v) => setOpenEntries((o) => ({ ...o, [it.id]: v }))}
+                        open={!!openEntries[`${month}:${it.id}`]}
+                        onOpen={(v) => setOpenEntries((o) => ({ ...o, [`${month}:${it.id}`]: v }))}
                         onEdit={() => onEdit(it.id)}
                         onDelete={() => deleteItem(month, it)}
                         onSheet={setEntrySheet}

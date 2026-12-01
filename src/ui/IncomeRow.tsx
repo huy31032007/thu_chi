@@ -1,6 +1,6 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ddmm, isValidISO, longDate, monthOf, WEEKDAY_SHORT, weekday, type ISODate, type MonthId } from '../core/dates';
-import { entriesOfItem, entryStats } from '../core/entries';
+import { entriesOfItem, MAX_ENTRY_AMOUNT } from '../core/entries';
 import { fmtK } from '../core/money';
 import type { ItemEntry, PlanItem } from '../core/types';
 import { addItemEntry, deleteItemEntry, parseAmount, toggleEntryReceived, toggleItemReceived, updateItemEntry, type AppState } from '../app/state';
@@ -11,6 +11,9 @@ export function entrySummary(it: PlanItem): string {
   const n = it.entryCount ?? 0;
   const got = it.entryReceived ?? 0;
   const left = (it.entryTotal ?? it.amount) - got;
+  // Bỏ vế bằng 0 cho gọn ("chưa nhận 0k" thừa trên màn hẹp).
+  if (left === 0 && got > 0) return `${n} buổi · đã nhận đủ ${fmtK(got)}`;
+  if (got === 0) return `${n} buổi · chưa nhận ${fmtK(left)}`;
   return `${n} buổi · đã nhận ${fmtK(got)} · chưa nhận ${fmtK(left)}`;
 }
 
@@ -23,6 +26,22 @@ export function defaultEntryAmount(s: AppState, it: PlanItem, month: MonthId): s
 }
 
 export const defaultEntryDate = (m: MonthId, t: ISODate): ISODate => (monthOf(t) === m ? t : `${m}-01`);
+
+/**
+ * Lựa chọn "Nhận tiền luôn" lần thêm buổi gần nhất (chỉ trong phiên, không lưu dữ liệu):
+ * ai hay nhận tiền ngay sau buổi dạy thì lần sau chỉ cần 1 chạm (Kế hoạch) / 2 chạm (Hôm nay).
+ */
+let lastReceived = false;
+export const lastReceivedChoice = () => lastReceived;
+
+/** Gợi ý dưới ô số tiền: số đã hiểu, lỗi cú pháp, hoặc vượt trần một buổi. */
+function amountHint(amount: string): { text: string; bad: boolean } {
+  const p = amount.trim() ? parseAmount(amount) : null;
+  if (!p) return { text: '', bad: false };
+  if (!p.ok) return { text: p.message, bad: true };
+  if (p.amount > MAX_ENTRY_AMOUNT) return { text: 'Số tiền quá lớn', bad: true };
+  return { text: fmtK(p.amount), bad: false };
+}
 
 export type EntrySheetState =
   | { mode: 'add'; item: PlanItem; month: MonthId; amount: string; received: boolean }
@@ -49,9 +68,9 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
   const [received, setReceived] = useState(adding ? state.received : false);
   const [err, setErr] = useState<{ field: 'date' | 'amount'; message: string } | null>(null);
   const label = adding ? state.item.label : state.label;
-  const p = amount.trim() ? parseAmount(amount) : null;
-  const hint = err?.field === 'amount' ? err.message : p ? (p.ok ? fmtK(p.amount) : p.message) : '';
-  const hintBad = err?.field === 'amount' || (p ? !p.ok : false);
+  const ah = amountHint(amount);
+  const hint = err?.field === 'amount' ? err.message : ah.text;
+  const hintBad = err?.field === 'amount' || ah.bad;
 
   const submit = (e: Event) => {
     e.preventDefault();
@@ -59,6 +78,7 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
       ? addItemEntry(state.item.id, state.month, t, amount, { date, note, received })
       : updateItemEntry(state.entry.id, { date, amountText: amount, note });
     if (!r.ok) return setErr({ field: r.field, message: r.message });
+    if (adding) lastReceived = received;
     onClose();
   };
 
@@ -112,7 +132,7 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
           <input id="ent-note" class="field" type="text" autocomplete="off" maxLength={200} placeholder="vd dạy bù" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
         </div>
         {adding && <Switch on={received} onChange={setReceived} label="Nhận tiền luôn (cộng vào số dư)" />}
-        <button class="btn" type="submit" disabled={!p?.ok}>
+        <button class="btn" type="submit" disabled={!amount.trim() || hintBad}>
           {adding ? 'Thêm buổi' : 'Lưu'}
         </button>
       </form>
@@ -139,23 +159,24 @@ function EntriesPanel({
   const list = entriesOfItem(s.entries, it.id, month);
   const def = defaultEntryAmount(s, it, month);
   const [typed, setTyped] = useState<string | null>(null);
-  const [received, setReceived] = useState(false);
+  const [received, setReceived] = useState(lastReceived);
   const [err, setErr] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   const amount = typed ?? def;
-  const p = amount.trim() ? parseAmount(amount) : null;
+  const ah = amountHint(amount);
   const add = (e: Event) => {
     e.preventDefault();
     if (!amount.trim()) return ref.current?.focus();
     haptic();
     const r = addItemEntry(it.id, month, t, amount, { received });
     if (!r.ok) return setErr(r.message);
+    lastReceived = received;
     setTyped(null);
     setErr(null);
     ref.current?.focus();
   };
-  const hint = err ?? (p ? (p.ok ? fmtK(p.amount) : p.message) : '');
-  const bad = !!err || (p ? !p.ok : false);
+  const hint = err ?? ah.text;
+  const bad = !!err || ah.bad;
   return (
     <div class="ent-panel" id={id} role="group" aria-label={`Các buổi của ${it.label}`}>
       {list.length === 0 && <p class="ent-empty">Chưa có buổi nào. Nhập số tiền nhận được rồi bấm Thêm buổi.</p>}
@@ -207,7 +228,7 @@ function EntriesPanel({
               setErr(null);
             }}
           />
-          <button type="submit" class={'ent-add-btn' + (p?.ok ? ' ready' : '')}>
+          <button type="submit" class={'ent-add-btn' + (amount.trim() && !bad ? ' ready' : '')}>
             <IconPlus /> Thêm buổi
           </button>
         </div>
@@ -256,10 +277,22 @@ export function IncomeRow({
   const hasEntries = (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
-  const st = hasEntries ? entryStats(entriesOfItem(s.entries, it.id, month)) : null;
+  // Nút "Ghi từng buổi"/"Thu gọn" biến mất sau khi bấm: chuyển focus sang ô số tiền / nút mở lại
+  // để VoiceOver và bàn phím không rơi về đầu trang.
+  const box = useRef<HTMLDivElement>(null);
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    const sel = focusAfter.current;
+    focusAfter.current = null;
+    if (sel) box.current?.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+  }, [open]);
+  const toggle = (v: boolean, sel: string) => {
+    focusAfter.current = sel;
+    onOpen(v);
+  };
   const subText = hasEntries ? entrySummary(it) : done ? `Đã nhận${sub ? ' · ' + sub : ''}` : sub;
   return (
-    <div class="income-item">
+    <div class="income-item" ref={box}>
       <div class="row-wrap item-row">
         {hasEntries ? (
           <button type="button" class="chk-btn" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Mở'} các buổi của ${it.label}`} onClick={() => onOpen(!open)}>
@@ -281,7 +314,7 @@ export function IncomeRow({
             <Check on={done} />
           </button>
         )}
-        <button type="button" class="row" onClick={onEdit} aria-label={`${it.label}, ${fmtK(it.amount)}${st ? `, ${entrySummary(it)}` : done ? ', đã nhận' : ''}. Sửa`}>
+        <button type="button" class="row" onClick={onEdit} aria-label={`${it.label}, ${fmtK(it.amount)}${hasEntries ? `, ${entrySummary(it)}` : done ? ', đã nhận' : ''}. Sửa`}>
           <span class="grow">
             <span class="t">
               {it.label}
@@ -300,7 +333,7 @@ export function IncomeRow({
       </div>
       {!hasEntries && !open && (
         <div class="ent-more-row">
-          <button type="button" class="ent-open" aria-expanded={false} aria-controls={panelId} onClick={() => onOpen(true)}>
+          <button type="button" class="ent-open" aria-expanded={false} aria-controls={panelId} onClick={() => toggle(true, '.ent-amt-in')}>
             Ghi từng buổi
           </button>
         </div>
@@ -310,7 +343,7 @@ export function IncomeRow({
           <EntriesPanel s={s} it={it} month={month} t={t} id={panelId} onSheet={onSheet} />
           {!hasEntries && (
             <div class="ent-more-row">
-              <button type="button" class="ent-open" aria-expanded onClick={() => onOpen(false)}>
+              <button type="button" class="ent-open" aria-expanded aria-controls={panelId} onClick={() => toggle(false, '.ent-open')}>
                 Thu gọn
               </button>
             </div>

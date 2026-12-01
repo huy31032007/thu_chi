@@ -5,7 +5,7 @@ import { fmtK, speakVnd, toK } from '../core/money';
 import { effectiveItems, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { defaultEntryAmount, EntrySheet, entrySummary, type EntrySheetState } from './IncomeRow';
+import { defaultEntryAmount, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
 import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
 
 interface Props {
@@ -266,7 +266,7 @@ export function TodayTab(p: Props) {
                   type="button"
                   class="ent-plus"
                   aria-label={`Thêm buổi ${it.label}`}
-                  onClick={() => setEntrySheet({ mode: 'add', item: it, month: m, amount: defaultEntryAmount(s, it, m), received: false })}
+                  onClick={() => setEntrySheet({ mode: 'add', item: it, month: m, amount: defaultEntryAmount(s, it, m), received: lastReceivedChoice() })}
                 >
                   <IconPlus /> buổi
                 </button>

@@ -28,12 +28,6 @@ export const IconPlan = () => (
     <path d="M8.5 8h7M8.5 12h7M8.5 16h4" />
   </svg>
 );
-export const IconTeach = () => (
-  <svg {...base(26)}>
-    <path d="M2.5 9.5 12 5l9.5 4.5L12 14z" />
-    <path d="M6.5 11.8V16c0 1.4 2.5 2.8 5.5 2.8s5.5-1.4 5.5-2.8v-4.2M21.5 9.5V15" />
-  </svg>
-);
 export const IconCal = () => (
   <svg {...base(26)}>
     <path d="M4 17l4.5-5 3.5 3 6-7" />

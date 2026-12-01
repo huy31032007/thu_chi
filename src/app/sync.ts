@@ -1,7 +1,7 @@
 // Đồng bộ mã hoá đầu-cuối với backend Cloudflare (worker/). Offline-first:
 // app luôn ghi vào máy trước; có mạng thì kéo bản trên máy chủ, gộp ba chiều, rồi đẩy lên.
 
-import { repairEntries } from '../core/entries';
+import { foldMonthStatus, planLookup, repairEntries } from '../core/entries';
 import { balanceEffect } from '../core/ledger';
 import { deepEqual, merge3 } from '../core/merge3';
 import { deriveKeys, fromHex, open, seal, sha256Hex, type SyncKeys } from './crypto';
@@ -55,12 +55,13 @@ export function moneyFromOps(s: AppState): { balance: number } {
   for (const e of s.ledger) {
     balance += balanceEffect(e);
   }
-  const section = new Map<string, string>();
-  for (const m of Object.values(s.months)) for (const it of m?.items ?? []) section.set(it.id, it.section);
+  // Nhóm (thu/chi) của khoản theo kế hoạch của CHÍNH tháng đó (riêng hoặc mượn): khoản cùng id có thể nằm ở nhiều tháng
+  // (chép giữ id, dữ liệu chuyển đổi) và đổi nhóm ở một tháng. Không thấy thì lấy theo tháng bất kỳ.
+  const itemIn = planLookup(s.months);
   for (const [occId, st] of Object.entries(s.status)) {
     if (st?.state !== 'done' || typeof st.amount !== 'number' || !Number.isFinite(st.amount)) continue;
     const parts = occId.split(':'); // `${monthId}:${itemId}:${index}`
-    const sec = parts.length >= 3 ? section.get(parts.slice(1, -1).join(':')) : undefined;
+    const sec = parts.length >= 3 ? itemIn(parts[0], parts.slice(1, -1).join(':'))?.section : undefined;
     if (sec === 'income') balance += st.amount;
     else if (sec === 'expense') balance -= st.amount;
   }
@@ -86,8 +87,9 @@ function merge3Num(b: number, l: number, r: number, additive: boolean): number {
  */
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;
-  // Buổi con ↔ bút toán `ent:*` khớp lại TRƯỚC khi tính số dư từ các bút toán.
-  const merged = repairEntries(merge3(base, local, remote, { prefer: 'local' }));
+  // Buổi con ↔ bút toán `ent:*` khớp lại TRƯỚC khi tính số dư từ các bút toán. Dấu "đã nhận cả tháng" của khoản mà máy kia
+  // vừa thêm buổi con → chuyển thành một buổi đã nhận (không đổi số dư, không bị ẩn rồi thu lần hai).
+  const merged = repairEntries(foldMonthStatus(merge3(base, local, remote, { prefer: 'local' })));
 
   const [ob, ol, or, om] = [base, local, remote, merged].map(moneyFromOps);
   const restBalance = merge3Num(base.balance - ob.balance, local.balance - ol.balance, remote.balance - or.balance, true);
@@ -292,7 +294,8 @@ export class SyncEngine {
     const last = cfg.lastSyncAt;
     this.set({ kind: 'syncing', lastSyncAt: last });
     try {
-      for (let attempt = 0; attempt < 4; attempt++) {
+      let settled = false;
+      for (let attempt = 0; attempt < 4 && !settled; attempt++) {
         const remote = await this.getRemote(cfg.endpoint, cfg);
         const remoteState = remote && remote.version !== cfg.version ? await this.decrypt(remote, cfg) : null;
         // Đọc dữ liệu máy SAU khi giải mã xong; đọc → gộp → áp dụng chạy liền (đồng bộ), không chen được
@@ -307,7 +310,10 @@ export class SyncEngine {
           cfg.version = remote.version;
           local = merged;
         }
-        if (remote && deepEqual(local, cfg.base)) break; // không có gì để đẩy
+        if (remote && deepEqual(local, cfg.base)) {
+          settled = true; // không có gì để đẩy
+          break;
+        }
         const r = await this.put(cfg.endpoint, cfg, remote ? cfg.version : 0, local);
         if (!r.ok) continue; // máy khác vừa ghi → kéo về gộp lại
         cfg.version = r.version;
@@ -315,8 +321,11 @@ export class SyncEngine {
         // Lưu ngay phiên bản + gốc vừa ghi: thu hẹp khoảng "đã lên máy chủ nhưng máy chưa nhớ" (tắt app giữa chừng).
         // Dù khoảng đó vẫn xảy ra (mất phản hồi), gộp lại cũng không đếm đôi: thao tác gộp theo id.
         await this.deps.save(cfg);
-        break;
+        settled = true;
       }
+      // Hết lượt thử mà lần nào cũng bị máy khác ghi chen: chưa đẩy được → báo lỗi (lần tự đồng bộ sau thử lại),
+      // đừng báo "đã đồng bộ" và ghi mốc thời gian như thể xong.
+      if (!settled) throw new SyncError('Máy khác đang ghi dữ liệu liên tục. Sẽ thử đồng bộ lại.', 'conflict');
       cfg.lastSyncAt = (this.deps.now?.() ?? new Date()).toISOString();
       await this.deps.save(cfg);
       this.set({ kind: 'idle', lastSyncAt: cfg.lastSyncAt });

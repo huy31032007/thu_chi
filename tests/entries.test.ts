@@ -151,13 +151,13 @@ describe('thêm / tích đã nhận buổi con', () => {
     expect([s.balance, s.entries.length, s.ledger.length]).toEqual([1_000 * K, 0, 0]);
   });
 
-  it('chép tháng trước: buổi ghi trên kế hoạch mượn đi theo id khoản mới', () => {
+  it('chép tháng trước: buổi ghi trên kế hoạch mượn vẫn thuộc khoản (giữ id khoản khi tháng đang mượn)', () => {
     applyRemoteState({ ...seed(), months: { '2026-11': { id: '2026-11', items: [baoItem] } } });
     addItemEntry('bao', M, T, '100'); // tháng 12 chưa có kế hoạch riêng → mượn tháng 11
     copyFromMonth('2026-11', M);
     const s = getState();
     const copied = s.months[M].items[0];
-    expect(copied.id).not.toBe('bao');
+    expect(copied.id).toBe('bao');
     expect(s.entries[0].itemId).toBe(copied.id);
     expect(effectiveItems(s, M)[0].amount).toBe(100 * K);
     expect(copied.tracksEntries).toBe(true);

@@ -3,6 +3,7 @@ import { WEEKDAY_LONG, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { composeSource, groupIdOf } from '../core/plan';
 import type { DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
+import { entriesOfItem, entryStats } from '../core/entries';
 import { MAX_SESSIONS_PER_ITEM, sessionsDoneMap } from '../core/sessions';
 import { addSession, monthGroups, removeSession, today, updateItem, type AppState } from '../app/state';
 import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
@@ -45,6 +46,8 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const minQ = sessionMode ? 0 : 1;
   const q = Math.max(minQ, Math.min(99, Number.isFinite(qty) ? Math.round(qty) : minQ));
   const done = sessionsDoneMap(s.sessions, month)[item.id] ?? 0;
+  // Khoản thu đã ghi buổi: tiền thật = Σ buổi, số tiền ở đây chỉ là dự kiến (dễ nhầm nếu không nói rõ).
+  const ent = item.section === 'income' ? entryStats(entriesOfItem(s.entries, item.id, month)) : null;
   const valid = unit !== null && unit >= 0 && label.trim().length > 0;
   const sectionGroups = groups.filter((g) => g.section === section);
   const gid = sectionGroups.some((g) => g.id === groupId) ? groupId : sectionGroups[0]?.id;
@@ -157,6 +160,11 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             {item.bySession
               ? 'Mỗi buổi đã diễn ra làm tiền của khoản tự tăng. Nếu số buổi thực tế nhiều hơn dự kiến, tiền tính theo số thực tế.'
               : 'Lưu lại để bắt đầu ghi từng buổi. Tiền sẽ tự tăng theo số buổi đã diễn ra.'}
+          </p>
+        )}
+        {section === 'income' && ent && ent.count > 0 && (
+          <p class="group-f" style={{ marginTop: '-8px' }}>
+            Tháng này đã ghi {ent.count} buổi, tổng {fmtK(ent.total)}: tiền của khoản tính theo các buổi. Số ở trên là dự kiến, chỉ dùng khi chưa ghi buổi nào.
           </p>
         )}
         <p class={'preview' + (!valid || err ? ' err' : ' gold')} aria-live="polite" style={{ marginTop: '-8px' }}>

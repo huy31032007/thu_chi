@@ -1,6 +1,6 @@
 // Cân đối dòng tiền theo ngày (spec mục 3.7).
 
-import { addDays, diffDays, dateInMonth, daysInMonth, ddmm, dayNum, monthOf, weekday, type ISODate, type MonthId } from './dates';
+import { addDays, diffDays, dateInMonth, daysInMonth, ddmm, dayNum, weekday, type ISODate, type MonthId } from './dates';
 import type { MonthSummary } from './engine';
 import type { Currency, Priority, PlanItem, WalletTag } from './types';
 
@@ -420,16 +420,3 @@ export function waitingText(r: SplitResult): string | null {
   }
   return `${list} chờ khoản thu sau.`;
 }
-
-/** Gom lần phát sinh của tháng này và tháng sau (dùng kế hoạch tháng này nếu tháng sau chưa có). */
-export function occurrencesForHorizon(
-  monthId: MonthId,
-  itemsFor: (m: MonthId) => PlanItem[] | undefined,
-  nextMonthId: MonthId,
-): Occurrence[] {
-  const cur = itemsFor(monthId) ?? [];
-  const next = itemsFor(nextMonthId) ?? cur;
-  return [...generateOccurrences(cur, monthId), ...generateOccurrences(next, nextMonthId)];
-}
-
-export { monthOf };

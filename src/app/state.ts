@@ -201,7 +201,7 @@ export function deleteGroup(m: MonthId, id: string) {
       (items) => items.filter((i) => groupIdOf(i, before) !== id),
     );
     // Buổi đã ghi của các khoản bị xoá cũng bỏ theo (hoàn tác khôi phục cả hai).
-    return gone.size ? dropEntriesOf({ ...next, sessions: st.sessions.filter((l) => !gone.has(l.itemId)) }, gone) : next;
+    return gone.size ? dropRecordsOf(next, gone) : next;
   });
 }
 
@@ -297,6 +297,11 @@ export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>, opt
     if (!p.ok) return p.message;
     p2 = { ...p2, label: p.label, unitAmount: p.unitAmount, quantity: p.quantity, amount: p.amount };
   }
+  const raw = state.months[m]?.items.find((i) => i.id === id);
+  if (raw && p2.section !== undefined && p2.section !== raw.section) {
+    const blocked = sectionChangeBlocked(state, m, id);
+    if (blocked) return blocked;
+  }
   commit('Đã lưu thay đổi.', (st) =>
     patchMonth(st, m, (items) =>
       items.map((i) => {
@@ -308,6 +313,39 @@ export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>, opt
   return null;
 }
 
+/** Các tháng dùng kế hoạch riêng của tháng m: chính m và các tháng sau chưa có kế hoạch riêng đang mượn m. */
+function monthsUsingPlanOf(s: AppState, m: MonthId): Set<MonthId> {
+  const out = new Set<MonthId>([m]);
+  const used = new Set<MonthId>([m, ...s.entries.map((e) => e.monthId), ...Object.keys(s.status).map((k) => k.slice(0, 7))]);
+  for (const k of used) {
+    if (k <= m || s.months[k]?.items.length) continue;
+    const src = Object.keys(s.months)
+      .filter((x) => x < k && s.months[x].items.length)
+      .sort()
+      .pop();
+    if (src === m) out.add(k);
+  }
+  return out;
+}
+
+/**
+ * Đổi Thu ↔ Chi (↔ phân bổ) của một khoản chỉ an toàn khi khoản chưa có buổi con và chưa đánh dấu đã nhận/đã trả
+ * ở tháng dùng nó: tiền buổi đã nhận (`ent:*`) và dấu đã nhận/đã trả đã cộng/trừ vào số dư theo nhóm cũ; đổi nhóm làm chúng
+ * mồ côi hoặc bị hiểu ngược (tiền vào thành tiền ra khi gộp đồng bộ, chốt tháng). Trả thông báo lỗi hoặc null.
+ */
+function sectionChangeBlocked(s: AppState, m: MonthId, id: string): string | null {
+  const months = monthsUsingPlanOf(s, m);
+  if (s.entries.some((e) => e.itemId === id && months.has(e.monthId))) {
+    return 'Khoản này đang có buổi con. Xoá các buổi trước khi đổi sang nhóm khác.';
+  }
+  const done = Object.entries(s.status).some(([k, v]) => {
+    if (v?.state !== 'done' || !months.has(k.slice(0, 7))) return false;
+    const prefix = `${k.slice(0, 7)}:${id}:`;
+    return k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length));
+  });
+  return done ? 'Khoản này đã đánh dấu đã nhận/đã trả. Bỏ đánh dấu trước khi đổi nhóm Thu/Chi.' : null;
+}
+
 /** Đổi nhanh số lần nhận/chi (giữ số tiền mỗi lần). */
 export function setQuantity(m: MonthId, it: PlanItem, quantity: number) {
   const q = Math.max(1, Math.min(99, Math.round(quantity)));
@@ -317,24 +355,30 @@ export function setQuantity(m: MonthId, it: PlanItem, quantity: number) {
 }
 
 export function deleteItem(m: MonthId, it: PlanItem) {
-  commit(`Đã xoá dòng "${it.sourceText}".`, (st) =>
-    dropEntriesOf(
-      {
-        ...patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)),
-        // Mọi tháng: tháng chưa có kế hoạch riêng mượn khoản này (cùng id) nên buổi ghi ở đó cũng thuộc về nó.
-        sessions: st.sessions.filter((l) => l.itemId !== it.id),
-      },
-      new Set([it.id]),
-    ),
-  );
+  commit(`Đã xoá dòng "${it.sourceText}".`, (st) => dropRecordsOf(patchMonth(st, m, (items) => items.filter((i) => i.id !== it.id)), new Set([it.id])));
 }
 
-/** Xoá mọi buổi con của các khoản; buổi đã nhận thì trả lại tiền (gỡ bút toán tiền vào tương ứng). */
-function dropEntriesOf(s: AppState, itemIds: ReadonlySet<string>): AppState {
-  const gone = s.entries.filter((e) => itemIds.has(e.itemId));
-  if (!gone.length) return s;
-  const ledgerIds = new Set(gone.filter((e) => e.received).map((e) => entryLedgerId(e.id)));
-  const next = { ...s, entries: s.entries.filter((e) => !itemIds.has(e.itemId)) };
+/**
+ * Sau khi xoá khoản: bỏ buổi ghi (sổ buổi) và buổi con của các khoản đó ở những tháng mà kế hoạch (riêng hoặc mượn) KHÔNG còn
+ * khoản ấy; buổi con đã nhận thì trả lại tiền (gỡ bút toán tiền vào tương ứng).
+ * Tháng mượn kế hoạch của tháng vừa xoá (cùng id) cũng mất khoản nên buổi ở đó bỏ theo; tháng khác còn giữ khoản cùng id
+ * (vd kế hoạch chép giữ id, dữ liệu chuyển đổi) thì buổi và tiền ở tháng đó giữ nguyên.
+ */
+function dropRecordsOf(s: AppState, itemIds: ReadonlySet<string>): AppState {
+  const has = new Map<string, Set<string>>();
+  const gone = (x: { itemId: string; monthId: MonthId }) => {
+    if (!itemIds.has(x.itemId)) return false;
+    let ids = has.get(x.monthId);
+    if (!ids) has.set(x.monthId, (ids = new Set(effectiveItems(s, x.monthId).map((i) => i.id))));
+    return !ids.has(x.itemId);
+  };
+  const sessions = s.sessions.some(gone) ? s.sessions.filter((l) => !gone(l)) : s.sessions;
+  const dropped = s.entries.filter(gone);
+  let next: AppState = sessions === s.sessions ? s : { ...s, sessions };
+  if (!dropped.length) return next;
+  const ids = new Set(dropped.map((e) => e.id));
+  next = { ...next, entries: s.entries.filter((e) => !ids.has(e.id)) };
+  const ledgerIds = new Set(dropped.filter((e) => e.received).map((e) => entryLedgerId(e.id)));
   return ledgerIds.size ? removeEntries(next, (e) => ledgerIds.has(e.id)) : next;
 }
 
@@ -361,7 +405,16 @@ export function removeSession(itemId: string, label: string, m: MonthId): boolea
 
 export function copyFromMonth(from: MonthId, to: MonthId) {
   const src = state.months[from]?.items ?? [];
-  const items = copyPlan(src);
+  // Tháng `to` đang MƯỢN đúng kế hoạch của `from` (chưa có kế hoạch riêng): giữ nguyên id khoản. Mọi thứ đã ghi trong tháng
+  // `to` theo id cũ — dấu đã nhận/đã trả (`<tháng>:<khoản>:<k>`), dời ngày, bảng chia, chi nhanh gắn ngân sách — vẫn khớp;
+  // đổi id thì các khoản đã nhận hiện lại "chờ" và tích lần nữa là cộng tiền hai lần. Hai máy cùng chép cũng không nhân đôi kế hoạch.
+  const borrowing =
+    !state.months[to]?.items.length &&
+    Object.keys(state.months)
+      .filter((k) => k < to && state.months[k].items.length)
+      .sort()
+      .pop() === from;
+  const items = borrowing ? src.map((it) => ({ ...it })) : copyPlan(src);
   // Tháng `to` chưa có kế hoạch riêng thì đang mượn kế hoạch tháng trước: buổi đã ghi (Hôm nay → +1)
   // mang id khoản cũ → chuyển sang id khoản mới, không thì số buổi và tiền "biến mất".
   const idMap: Record<string, string> = {};
@@ -561,23 +614,39 @@ export function updateItemEntry(id: string, patch: { date?: ISODate; amountText?
   const err = validateEntry(date, amount);
   if (err) return { ok: false, field: !isValidISO(date) ? 'date' : 'amount', message: err };
   const note = patch.note !== undefined ? patch.note.replace(/\s+/g, ' ').trim().slice(0, 200) : cur.note;
+  // Buổi thuộc tháng của NGÀY buổi (tiền kế hoạch tháng đó). Dời sang tháng khác chỉ khi khoản có trong kế hoạch tháng mới
+  // (riêng hoặc mượn) và tháng mới chưa "nhận cả tháng" khoản này — không thì buổi bị ẩn hoặc tiền bị đếm đôi.
+  // Bút toán tiền vào của buổi đã nhận giữ nguyên (tháng của nó là tháng NHẬN tiền).
+  const monthId = monthOf(date);
+  if (monthId !== cur.monthId) {
+    const mm = Number(monthId.slice(5));
+    if (!effectiveItems(state, monthId).some((i) => i.id === cur.itemId && i.section === 'income')) {
+      return { ok: false, field: 'date', message: `Khoản này không có trong kế hoạch tháng ${mm}. Chọn ngày trong tháng ${Number(cur.monthId.slice(5))}.` };
+    }
+    if (hasMonthStatusDone(state, monthId, cur.itemId)) {
+      return { ok: false, field: 'date', message: `Khoản này đã đánh dấu đã nhận cả tháng ${mm}. Bỏ tích trước khi dời buổi sang tháng đó.` };
+    }
+  }
   commit('Đã lưu buổi.', (st) => {
     const { note: _n, ...rest } = cur;
     void _n;
-    const nextEntry = { ...rest, date, monthId: cur.monthId, amount, ...(note ? { note } : {}) };
+    const nextEntry = { ...rest, date, monthId, amount, ...(note ? { note } : {}) };
     let next: AppState = { ...st, entries: st.entries.map((x) => (x.id === id ? nextEntry : x)) };
     if (cur.received && amount !== cur.amount) {
       const lid = entryLedgerId(id);
       const old = st.ledger.find((e) => e.id === lid);
       next = removeEntries(next, (e) => e.id === lid);
-      next = addEntry(next, { kind: 'income', id: lid, date: old?.date ?? cur.receivedAt ?? date, monthId: old?.monthId ?? cur.monthId, amount, label: labelOfEntry(st, cur) });
+      next = addEntry(next, { kind: 'income', id: lid, date: old?.date ?? cur.receivedAt ?? date, monthId: old?.monthId ?? monthOf(old?.date ?? cur.receivedAt ?? date), amount, label: labelOfEntry(st, cur) });
     }
     return next;
   });
   return { ok: true };
 }
 
-function labelOfEntry(s: AppState, e: { itemId: string }): string {
+function labelOfEntry(s: AppState, e: { itemId: string; monthId?: MonthId }): string {
+  // Tên trong kế hoạch tháng của buổi trước (khoản cùng id có thể đã đổi tên ở tháng khác).
+  const own = e.monthId ? effectiveItems(s, e.monthId).find((i) => i.id === e.itemId) : undefined;
+  if (own) return own.label;
   for (const md of Object.values(s.months)) {
     const it = md.items.find((i) => i.id === e.itemId);
     if (it) return it.label;
@@ -623,21 +692,36 @@ export function toggleItemReceived(itemId: string, m: MonthId, t: ISODate): bool
   const it = findItem(m, itemId);
   if (!it || it.section !== 'income' || it.entryCount) return false;
   const occId = `${m}:${itemId}:0`;
-  const cur = state.status[occId];
-  if (cur) {
-    const amt = cur.amount ?? it.amount;
+  // Khoản về nhiều lần trong tháng (hằng tuần): "nhận cả tháng" = mọi lần phát sinh của tháng, mỗi lần đúng số tiền của nó.
+  // Chỉ tích lần đầu với cả số tiền tháng thì các lần sau vẫn "chờ" ở Sắp tới/dự phóng, tích tiếp ở đó là cộng tiền hai lần.
+  // Khoản không có ngày (không sinh lần phát sinh) dùng id lần đầu `<tháng>:<khoản>:0` với cả số tiền.
+  const occs = monthOccurrences(state, m).filter((o) => o.itemId === itemId);
+  const parts = occs.length ? occs.map((o) => ({ id: o.id, amount: o.amount })) : [{ id: occId, amount: it.amount }];
+  if (state.status[occId]) {
+    const all = parts.some((x) => x.id === occId) ? parts : [...parts, { id: occId, amount: it.amount }];
     commit(`Đã bỏ nhận ${it.label}.`, (st) => {
       const status = { ...st.status };
-      delete status[occId];
-      return dropSplit({ ...st, status, balance: st.balance - amt }, occId);
+      let balance = st.balance;
+      for (const p of all) {
+        const cur = st.status[p.id];
+        if (!cur) continue;
+        balance -= cur.amount ?? p.amount;
+        delete status[p.id];
+      }
+      return all.reduce((acc, p) => dropSplit(acc, p.id), { ...st, status, balance } as AppState);
     });
     return true;
   }
-  commit(`Đã nhận ${it.label}.`, (st) => ({
-    ...st,
-    status: { ...st.status, [occId]: { state: 'done', amount: it.amount, at: t } },
-    balance: st.balance + it.amount,
-  }));
+  commit(`Đã nhận ${it.label}.`, (st) => {
+    const status = { ...st.status };
+    let balance = st.balance;
+    for (const p of parts) {
+      if (status[p.id]) continue; // lần đã đánh dấu riêng ở Sắp tới: không cộng lại
+      status[p.id] = { state: 'done', amount: p.amount, at: t };
+      balance += p.amount;
+    }
+    return { ...st, status, balance };
+  });
   return true;
 }
 
@@ -726,9 +810,15 @@ export function clearOverride(occId: string) {
 export function monthClose(m: MonthId, t: ISODate) {
   const s = state;
   const v = todayView(s, t);
+  const occ = monthOccurrences(s, m);
+  const have = new Set(occ.map((o) => o.id));
+  // Khoản thu không có ngày đã tích "đã nhận" (id `<tháng>:<khoản>:0`) không sinh lần phát sinh → thêm lần "ảo" để vào Thu thực tế.
+  const virtual = effectiveItems(s, m)
+    .filter((i) => i.section === 'income' && !i.entryCount && s.status[`${m}:${i.id}:0`] && !have.has(`${m}:${i.id}:0`))
+    .map((i): Occurrence => ({ ...extraOccurrence(i.id, i.label, i.amount, `${m}-01`), id: `${m}:${i.id}:0`, itemId: i.id }));
   return computeClose({
     monthId: m,
-    occurrences: monthOccurrences(s, m),
+    occurrences: virtual.length ? [...occ, ...virtual] : occ,
     status: s.status,
     ledger: s.ledger,
     summary: summaryOf(s, m),

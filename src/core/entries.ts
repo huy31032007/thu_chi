@@ -24,9 +24,16 @@ export function makeEntry(id: string, itemId: string, monthId: MonthId, date: IS
   return { id, itemId, monthId, date, amount, received: false, ...(n ? { note: n } : {}) };
 }
 
-/** Mới nhất trước (theo ngày, rồi id). */
+/**
+ * Mới nhất trước: theo ngày, cùng ngày thì buổi thêm sau đứng trước. "Thêm sau" = đứng sau trong mảng `entries`
+ * (thêm buổi luôn nối vào cuối, sửa giữ nguyên chỗ, gộp hai máy giữ thứ tự máy chủ rồi nối buổi mới của máy này)
+ * — không dựa vào id ngẫu nhiên, không cần thêm trường mới vào dữ liệu.
+ */
 export function sortEntries(xs: readonly ItemEntry[]): ItemEntry[] {
-  return xs.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  return xs
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => b.e.date.localeCompare(a.e.date) || b.i - a.i)
+    .map((x) => x.e);
 }
 
 export const entriesOfItem = (entries: readonly ItemEntry[], itemId: string, monthId: MonthId): ItemEntry[] =>
@@ -79,6 +86,78 @@ export function applyEntries(items: PlanItem[], entries: readonly ItemEntry[], m
     return { ...it, amount: st.total, entryCount: st.count, entryTotal: st.total, entryReceived: st.received };
   });
   return changed ? out : items;
+}
+
+/** Phần dữ liệu `foldMonthStatus` đọc/ghi (AppState thoả cấu trúc này). */
+export interface StatusFoldable {
+  entries: ItemEntry[];
+  ledger: LedgerEntry[];
+  status: Record<string, { state: string; amount?: number; at?: ISODate } | undefined>;
+  months: Record<string, { items: readonly Pick<PlanItem, 'id' | 'label' | 'section'>[] }>;
+}
+
+type MonthsLike<T> = Record<string, { items: readonly T[] } | undefined>;
+
+/**
+ * Tra khoản theo kế hoạch của từng tháng (riêng, hoặc mượn tháng gần nhất trước đó có kế hoạch — như `effectiveItems`).
+ * `get(m, id)` trả khoản của tháng m; tháng đó không có khoản ấy thì lấy theo tháng bất kỳ (khoản cùng id ở tháng đầu tiên).
+ */
+export function planLookup<T extends { id: string }>(months: MonthsLike<T>): (m: string, id: string) => T | undefined {
+  const any = new Map<string, T>();
+  for (const md of Object.values(months)) for (const it of md?.items ?? []) if (!any.has(it.id)) any.set(it.id, it);
+  const keys = Object.keys(months)
+    .filter((k) => months[k]?.items?.length)
+    .sort();
+  const per = new Map<string, Map<string, T>>();
+  return (m, id) => {
+    let map = per.get(m);
+    if (!map) {
+      const src = months[m]?.items?.length ? m : keys.filter((k) => k < m).pop();
+      map = new Map((src ? months[src]!.items : []).map((it) => [it.id, it]));
+      per.set(m, map);
+    }
+    return map.get(id) ?? any.get(id);
+  };
+}
+
+/** Ghi chú của buổi chuyển từ dấu "đã nhận cả tháng". */
+export const MONTH_STATUS_NOTE = 'Đã nhận cả tháng';
+
+const OCC_RE = /^(\d{4}-\d{2}):(.+):(\d+)$/;
+
+/**
+ * Một khoản thu vừa có buổi con trong tháng m VỪA có dấu "đã nhận cả tháng" (`status` `<m>:<khoản>:<k>`) — chỉ xảy ra khi
+ * gộp hai máy (máy này tích cả tháng, máy kia thêm buổi) hoặc dữ liệu cũ chuyển đổi. Khoản có buổi không còn lần phát sinh nên
+ * dấu đó bị ẩn mà tiền vẫn nằm trong số dư (dễ thu lần hai, chốt tháng thiếu thu thực tế).
+ * Chuẩn hoá: mỗi dấu như vậy thành một buổi ĐÃ NHẬN `ms:<occId>` (ghi chú "Đã nhận cả tháng") + bút toán `ent:ms:<occId>` cùng số tiền,
+ * rồi bỏ dấu. Số dư không đổi (tiền chuyển từ dấu sang bút toán), id tất định → hai máy ra cùng kết quả; người dùng thấy và tự xoá
+ * buổi nếu thật sự trùng. Idempotent; không có gì đổi thì trả lại đúng đối tượng đầu vào.
+ */
+export function foldMonthStatus<S extends StatusFoldable>(s: S): S {
+  if (!s.entries.length) return s;
+  const withEntries = new Set(s.entries.map((e) => `${e.monthId}:${e.itemId}`));
+  const itemIn = planLookup(s.months);
+  const haveEntry = new Set(s.entries.map((e) => e.id));
+  const haveLedger = new Set(s.ledger.map((l) => l.id));
+  let status: S['status'] | undefined;
+  const addE: ItemEntry[] = [];
+  const addL: ExtraIncome[] = [];
+  for (const [occId, st] of Object.entries(s.status)) {
+    const m = OCC_RE.exec(occId);
+    if (!m || st?.state !== 'done' || !withEntries.has(`${m[1]}:${m[2]}`)) continue;
+    const it = itemIn(m[1], m[2]);
+    const amount = st.amount;
+    if (it?.section !== 'income' || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) continue;
+    const at = st.at && isValidISO(st.at) ? st.at : `${m[1]}-01`;
+    const id = `ms:${occId}`;
+    const lid = entryLedgerId(id);
+    if (!haveEntry.has(id)) addE.push({ id, itemId: m[2], monthId: m[1], date: monthOf(at) === m[1] ? at : `${m[1]}-01`, amount, note: MONTH_STATUS_NOTE, received: true, receivedAt: at });
+    if (!haveLedger.has(lid)) addL.push({ kind: 'income', id: lid, date: at, monthId: monthOf(at), amount, label: it.label });
+    status ??= { ...s.status };
+    delete status[occId];
+  }
+  if (!status) return s;
+  return { ...s, status, entries: [...s.entries, ...addE], ledger: [...s.ledger, ...addL] };
 }
 
 /** Phần dữ liệu `repairEntries` đọc/ghi (AppState thoả cấu trúc này). */
