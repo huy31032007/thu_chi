@@ -231,14 +231,24 @@ describe('khoản thu có buổi con không sinh lần phát sinh', () => {
     expect(monthOccurrences(getState(), '2027-01').map((o) => o.itemId)).toEqual(['bao']);
   });
 
-  it('đã "nhận cả tháng" (status) thì từ chối thêm buổi, kèm thông báo; bỏ tích rồi thì thêm được', () => {
+  it('đã "nhận cả tháng" rồi thêm buổi nhận luôn: chuyển sang từng buổi, số dư giữ rồi cộng thêm, không đếm đôi', () => {
     applyRemoteState(dated());
     toggleItemReceived('bao', M, T);
-    const r = addItemEntry('bao', M, T, '100');
-    expect(r).toEqual({ ok: false, field: 'amount', message: 'Khoản này đã đánh dấu đã nhận cả tháng. Bỏ tích trước khi thêm từng buổi.' });
-    expect(getState().entries).toEqual([]);
-    toggleItemReceived('bao', M, T);
-    expect(addItemEntry('bao', M, T, '100')).toEqual({ ok: true });
+    const before = getState().balance;
+    expect(addItemEntry('bao', M, T, '100', { received: true })).toEqual({ ok: true });
+    const s = getState();
+    expect(s.balance).toBe(before + 100 * K);
+    expect(Object.keys(s.status).filter((k) => k.startsWith(`${M}:bao:`))).toEqual([]);
+    expect(s.entries).toHaveLength(2);
+    expect(s.entries.every((e) => e.received)).toBe(true);
+  });
+
+  it('dấu 0đ "nhận cả tháng" thì bỏ đi, chỉ còn buổi mới', () => {
+    applyRemoteState({ ...dated(), status: { [`${M}:bao:0`]: { state: 'done', amount: 0, at: T } } });
+    expect(addItemEntry('bao', M, T, '200', { received: true })).toEqual({ ok: true });
+    const s = getState();
+    expect(s.entries).toHaveLength(1);
+    expect(s.status).toEqual({});
   });
 
   it('status của tháng khác không chặn', () => {

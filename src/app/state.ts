@@ -9,7 +9,7 @@ import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
 import { extractTags, withTags } from '../core/tags';
-import { entryLedgerId, makeEntry, validateEntry } from '../core/entries';
+import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
 import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
@@ -562,9 +562,6 @@ export function addItemEntry(
 ): EntryResult {
   const it = findItem(m, itemId);
   if (!it || it.section !== 'income') return { ok: false, field: 'amount', message: 'Không tìm thấy khoản thu' };
-  if (hasMonthStatusDone(state, m, itemId)) {
-    return { ok: false, field: 'amount', message: 'Khoản này đã đánh dấu đã nhận cả tháng. Bỏ tích trước khi thêm từng buổi.' };
-  }
   const date = opts.date ?? entryDate(m, t);
   const amt = parseAmount(amountText);
   const err = validateEntry(date, amt.ok ? amt.amount : null);
@@ -579,9 +576,15 @@ export function addItemEntry(
       // Khoản đã có buổi con thì hiện nút "+ buổi" nhanh ở Hôm nay và chép sang tháng sau.
       months: markTracks(st.months, itemId),
     };
-    return ent.received
+    const withMoney = ent.received
       ? addEntry(next, { kind: 'income', id: entryLedgerId(ent.id), date: t, monthId: monthOf(t), amount: ent.amount, label: it.label })
       : next;
+    // Khoản đang tích "đã nhận cả tháng": chuyển sang chế độ từng buổi. Dấu 0đ bỏ đi; dấu có tiền thành một buổi
+    // "Đã nhận cả tháng" (số dư giữ nguyên), rồi buổi mới cộng thêm vào tổng.
+    const prefix = `${m}:${itemId}:`;
+    const status = { ...withMoney.status };
+    for (const [k, v] of Object.entries(status)) if (k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) && v?.state === 'done' && !v.amount) delete status[k];
+    return foldMonthStatus({ ...withMoney, status });
   });
   return { ok: true };
 }
