@@ -191,6 +191,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const prev = addMonths(month, -1);
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
+  const left = paidOf(s, month, 'income') - paidOf(s, month, 'expense');
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [collapsed, setCollapsedRaw] = useState(mem.collapsed);
   const [openEntries, setOpenRaw] = useState(mem.open);
@@ -376,8 +377,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               <div class="k">kế hoạch {fmtK(sum.expense)}</div>
             </div>
             <div>
-              <div class="k">Còn lại (kế hoạch)</div>
-              <div class={'v ' + (sum.surplus < 0 ? 'red' : 'gold')}>{fmtK(sum.surplus)}</div>
+              <div class="k">Còn lại</div>
+              <div class={'v ' + (left < 0 ? 'red' : 'gold')}>{fmtK(left)}</div>
             </div>
             <div class="flow">
               {rem ? (
