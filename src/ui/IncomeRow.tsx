@@ -277,7 +277,7 @@ export function IncomeRow({
   const hasEntries = (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
-  const subText = hasEntries ? entrySummary(it) : done ? `Đã nhận${sub ? ' · ' + sub : ''}` : sub;
+  const subText = hasEntries ? entrySummary(it) : sub;
   return (
     <div class="income-item">
       <div class="row-wrap item-row">

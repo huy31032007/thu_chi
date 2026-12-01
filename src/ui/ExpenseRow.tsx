@@ -28,7 +28,7 @@ export function ExpenseRow({
   onDelete: () => void;
 }) {
   const done = s.status[`${month}:${it.id}:0`]?.state === 'done';
-  const subText = done ? `Đã chi${sub ? ' · ' + sub : ''}` : sub;
+  const subText = sub;
   return (
     <div class="row-wrap item-row">
       <button
