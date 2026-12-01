@@ -491,7 +491,8 @@ function findItem(m: MonthId, id: string): PlanItem | undefined {
 /** Khoản đã có lần "đã nhận cả tháng" (đường `status` cũ) trong tháng m? Khi đó không thêm được buổi con (tránh đếm đôi). */
 function hasMonthStatusDone(s: AppState, m: MonthId, itemId: string): boolean {
   const prefix = `${m}:${itemId}:`;
-  return Object.entries(s.status).some(([k, v]) => k.startsWith(prefix) && v?.state === 'done');
+  // Phần sau tiền tố phải là chỉ số lần phát sinh (số), để id khoản có dấu ':' không bắt nhầm khoản khác.
+  return Object.entries(s.status).some(([k, v]) => k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) && v?.state === 'done');
 }
 
 /**

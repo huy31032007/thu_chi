@@ -82,6 +82,7 @@ function merge3Num(b: number, l: number, r: number, additive: boolean): number {
  * thao tác khác nhau → chỉ còn +160k; lần ghi đã tới máy chủ nhưng mất phản hồi → bị cộng lại lần nữa).
  * Thay vào đó: gộp các thao tác theo id (bút toán, đánh dấu đã nhận/trả — trùng id thì chỉ tính một lần),
  * rồi tính lại số dư = phần dư ngoài thao tác (gộp ba chiều, cộng dồn) + ảnh hưởng của các thao tác đã gộp.
+ * Trước đó buổi con ↔ bút toán `ent:*` được khớp lại (repairEntries) để tiền luôn đúng với buổi.
  */
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;

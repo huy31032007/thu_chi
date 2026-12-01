@@ -178,3 +178,36 @@ describe('tiền về ngoài kế hoạch + bảng chia (không còn quỹ dự 
     expect([getState().balance, getState().ledger[0]]).toMatchObject([693_000, { target: 'stocks', amount: 7_000 }]);
   });
 });
+
+describe('dữ liệu Đi dạy cũ sau khi migrate dùng được như buổi con thường', () => {
+  const T = '2026-12-10';
+  const raw = () => ({
+    schemaVersion: 5,
+    balance: 1_330 * K,
+    months: { '2026-12': { id: '2026-12', groups: [{ id: 'thu-co-dinh', section: 'income', name: 'Các khoản thu cố định' }], items: [] } },
+    ledger: [{ kind: 'income', id: 'x1', date: '2026-12-05', monthId: '2026-12', amount: 330 * K, label: 'Đi dạy · An' }],
+    students: [{ id: 'an', name: 'An', rate: 160 * K, createdAt: '2026-12-01' }],
+    teachSessions: [
+      { id: 's1', studentId: 'an', date: '2026-12-02', rate: 160 * K, paymentId: 'p1' },
+      { id: 's2', studentId: 'an', date: '2026-12-03', rate: 160 * K, paymentId: 'p1' },
+      { id: 's3', studentId: 'an', date: '2026-12-04', rate: 160 * K },
+    ],
+    teachPayments: [{ id: 'p1', studentId: 'an', date: '2026-12-05', amount: 330 * K, sessionIds: ['s1', 's2'], entryId: 'x1' }],
+  });
+
+  it('số dư giữ nguyên; bỏ tích / xoá buổi trả đúng số tiền của buổi; tích buổi còn lại cộng đúng', () => {
+    applyRemoteState(migrate(raw()));
+    const s0 = getState();
+    expect(s0.balance).toBe(1_330 * K);
+    expect(effectiveItems(s0, '2026-12')[0]).toMatchObject({ entryCount: 3, entryTotal: 480 * K, entryReceived: 320 * K });
+    toggleEntryReceived('te:s1', T);
+    expect(getState().balance).toBe(1_170 * K);
+    toggleEntryReceived('te:s3', T);
+    expect(getState().balance).toBe(1_330 * K);
+    toggleEntryReceived('te:s3', T);
+    expect(getState().balance).toBe(1_170 * K);
+    // Lệch 10k "Điều chỉnh khi chuyển đổi" vẫn nằm trong sổ → số dư luôn = Σ bút toán gốc + phần ngoài sổ
+    expect(getState().ledger.some((e) => e.id === 'conv:p1')).toBe(true);
+  });
+});
+

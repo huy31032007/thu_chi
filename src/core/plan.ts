@@ -50,7 +50,7 @@ export function copyPlan(items: PlanItem[], idGen: () => string = newId): PlanIt
 
 // ───────────── Thư mục Thu / Chi ─────────────
 
-/** Thư mục thu giáo dục của bản cũ (nay thay bằng module Đi dạy); giữ hằng để dữ liệu cũ vẫn nhận diện được. */
+/** Thư mục thu giáo dục của bản cũ (nay thay bằng buổi con của khoản thu); giữ hằng để dữ liệu cũ vẫn nhận diện được. */
 export const GROUP_INCOME_EDU = 'thu-giao-duc';
 export const GROUP_EXPENSE_EDU = 'chi-giao-duc';
 export const GROUP_INCOME_FIXED = 'thu-co-dinh';
@@ -112,7 +112,7 @@ export function toGrouped(it: PlanItem): PlanItem {
   return autoSession({ ...it, groupId: gid });
 }
 
-/** Khoản CHI nằm trong thư mục Giáo dục và có nhiều buổi ("160x4") → tự tính theo buổi (chỉ khi chưa chọn). Khoản thu đi dạy do module Đi dạy lo. */
+/** Khoản CHI nằm trong thư mục Giáo dục và có nhiều buổi ("160x4") → tự tính theo buổi (chỉ khi chưa chọn). Khoản thu có buổi con (dạy kèm...) dùng `ItemEntry`. */
 export function autoSession(it: PlanItem): PlanItem {
   if (it.section !== 'expense' || it.bySession !== undefined || !it.groupId || !isEduGroup(it.groupId)) return it;
   return Number.isInteger(it.quantity) && it.quantity > 1 ? { ...it, bySession: true } : it;
