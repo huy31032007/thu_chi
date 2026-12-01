@@ -277,15 +277,14 @@ export function IncomeRow({
   const hasEntries = (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
+  const allGot = hasEntries && (it.entryReceived ?? 0) >= (it.entryTotal ?? 0) && (it.entryTotal ?? 0) > 0;
   const subText = hasEntries ? entrySummary(it) : sub;
   return (
     <div class="income-item">
       <div class="row-wrap item-row">
         {hasEntries ? (
           <button type="button" class="chk-btn" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Mở'} các buổi của ${it.label}`} onClick={() => onOpen(!open)}>
-            <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
-              <IconChevron size={20} />
-            </span>
+            <Check on={allGot} />
           </button>
         ) : (
           <button
@@ -314,13 +313,11 @@ export function IncomeRow({
             <span class="unit">k</span>
           </span>
         </button>
-        {!hasEntries && (
-          <button type="button" class="ent-toggle" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Ghi từng buổi cho'} ${it.label}`} onClick={() => onOpen(!open)}>
-            <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
-              <IconChevron size={18} />
-            </span>
-          </button>
-        )}
+        <button type="button" class="ent-toggle" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Ghi từng buổi cho'} ${it.label}`} onClick={() => onOpen(!open)}>
+          <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
+            <IconChevron size={18} />
+          </span>
+        </button>
         <button type="button" class="row-del" aria-label={`Xoá ${it.label}`} onClick={onDelete}>
           <IconTrash />
         </button>
