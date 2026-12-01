@@ -52,10 +52,14 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
     });
   }, [link]);
 
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [linkMsg, setLinkMsg] = useState<string | null>(null);
   const copyLink = async () => {
     const part = sync.exportLink();
     if (!part) return;
     const url = `${location.origin}${location.pathname}#${part}`;
+    setLinkUrl(url);
+    setLinkMsg(null);
     try {
       const nav = navigator as Navigator & { share?: (d: { title?: string; url?: string }) => Promise<void> };
       if (nav.share && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
@@ -63,9 +67,9 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
         return;
       }
       await navigator.clipboard.writeText(url);
-      onToast('Đã chép link kết nối. Gửi sang điện thoại rồi mở link.');
+      setLinkMsg('Đã chép link. Gửi sang điện thoại rồi mở bằng Safari.');
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setErr('Không chép được link. Thử lại hoặc nhập mật khẩu trên điện thoại.');
+      if ((e as Error).name !== 'AbortError') setLinkMsg('Chưa tự chép được. Chạm vào ô dưới, chọn hết rồi chép bằng tay.');
     }
   };
 
@@ -129,6 +133,17 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
           <button class="btn gray" onClick={() => void copyLink()}>
             Tạo link kết nối cho điện thoại
           </button>
+          {linkUrl && (
+            <div class="stack" style={{ gap: '6px' }}>
+              {linkMsg && (
+                <p class="group-f" role="status">
+                  {linkMsg}
+                </p>
+              )}
+              <input class="field" readOnly value={linkUrl} aria-label="Link kết nối" onFocus={(e) => e.currentTarget.select()} />
+              <p class="group-f">Link chứa khoá mở dữ liệu: chỉ gửi cho chính bạn (AirDrop, Ghi chú, Zalo "Cloud của tôi").</p>
+            </div>
+          )}
           {confirmOff ? (
             <>
               <p class="group-f">Tắt trên máy này: dữ liệu vẫn còn trên máy và trên máy chủ, chỉ ngừng đồng bộ. Bật lại bằng cùng mật khẩu.</p>
