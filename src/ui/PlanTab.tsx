@@ -369,15 +369,17 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
         {items.length > 0 && (
           <div class="summary-card" aria-label="Tóm tắt tháng">
             <div>
-              <div class="k">Thu</div>
-              <div class="v green">{fmtK(sum.income)}</div>
+              <div class="k">Thu đã nhận</div>
+              <div class="v green">{fmtK(paidOf(s, month, 'income'))}</div>
+              <div class="k">kế hoạch {fmtK(sum.income)}</div>
             </div>
             <div>
-              <div class="k">Chi</div>
-              <div class="v">{fmtK(sum.expense)}</div>
+              <div class="k">Chi đã trả</div>
+              <div class="v">{fmtK(paidOf(s, month, 'expense'))}</div>
+              <div class="k">kế hoạch {fmtK(sum.expense)}</div>
             </div>
             <div>
-              <div class="k">Còn lại</div>
+              <div class="k">Còn lại (kế hoạch)</div>
               <div class={'v ' + (sum.surplus < 0 ? 'red' : 'gold')}>{fmtK(sum.surplus)}</div>
             </div>
             <div class="flow">
