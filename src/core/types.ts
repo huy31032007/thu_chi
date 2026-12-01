@@ -49,6 +49,28 @@ export interface PlanItem {
   readonly bySession?: boolean;
   /** CHỈ để hiển thị: số buổi thực tế trong tháng (suy ra từ sổ buổi, không lưu). */
   readonly sessionsDone?: number;
+  /** Khoản thu ghi theo từng buổi con (dạy kèm...): hiện nút "+ buổi" nhanh ở Hôm nay; copy sang tháng sau. */
+  readonly tracksEntries?: boolean;
+  /** CHỈ để hiển thị (suy ra từ `entries`, không lưu): số buổi con, tổng tiền, tổng đã nhận trong tháng. */
+  readonly entryCount?: number;
+  readonly entryTotal?: number;
+  readonly entryReceived?: number;
+}
+
+/**
+ * Một buổi con của một khoản thu: ngày, số tiền nhận được, ghi chú, và đã nhận hay chưa.
+ * Đã nhận ⇔ có bút toán tiền vào `ent:<id>` trong sổ phát sinh (số dư đã cộng).
+ */
+export interface ItemEntry {
+  readonly id: string;
+  readonly itemId: string;
+  readonly monthId: MonthId;
+  readonly date: ISODate;
+  /** Đồng, số nguyên ≥ 0. */
+  readonly amount: number;
+  readonly note?: string;
+  readonly received: boolean;
+  readonly receivedAt?: ISODate;
 }
 
 /** Một lần dạy/học đã diễn ra; mỗi lần ghi làm tiền của khoản theo buổi tăng lên. */

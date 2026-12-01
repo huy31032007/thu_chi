@@ -9,7 +9,7 @@ import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
 import { normalizeName } from '../core/teaching';
-import type { CutKey, LedgerEntry, PlanGroup, PlanItem, SessionLog, Student, TeachPayment, TeachSession, TransferOut, WalletTag } from '../core/types';
+import type { CutKey, ItemEntry, LedgerEntry, PlanGroup, PlanItem, SessionLog, Student, TeachPayment, TeachSession, TransferOut, WalletTag } from '../core/types';
 
 export const SCHEMA_VERSION = 5;
 
@@ -70,6 +70,8 @@ export interface AppState {
   closedMonths: Record<MonthId, ClosedMonth>;
   /** Sổ buổi học (khoản chi theo buổi, từ schema 4). */
   sessions: SessionLog[];
+  /** Buổi con của các khoản thu (từ schema 6): ngày, số tiền, đã nhận hay chưa. */
+  entries: ItemEntry[];
   /** Đi dạy (từ schema 5): hồ sơ học sinh, buổi dạy, các lần thu tiền. */
   students: Student[];
   teachSessions: TeachSession[];
@@ -98,6 +100,7 @@ export function emptyState(): AppState {
     overrides: {},
     closedMonths: {},
     sessions: [],
+    entries: [],
     students: [],
     teachSessions: [],
     teachPayments: [],

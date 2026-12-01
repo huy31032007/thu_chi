@@ -19,6 +19,7 @@ import { addMonths, monthOf, type ISODate, type MonthId } from '../core/dates';
 import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
 import { computeMonth, emergencyFundProgress, type FundProgress, type MonthSummary } from '../core/engine';
 import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
+import { applyEntries } from '../core/entries';
 import { applySessions, sessionsDoneMap } from '../core/sessions';
 import { teachingIncomeOfMonth, teachingSummary, type TeachingSummary } from '../core/teaching';
 import type { PlanItem } from '../core/types';
@@ -51,8 +52,9 @@ export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
         .sort();
       base = ids.length ? s.months[ids[ids.length - 1]].items : [];
     }
-    // Khoản theo buổi: tiền tự nhảy lên theo số buổi đã ghi trong tháng.
-    return applySessions(base, sessionsDoneMap(s.sessions, m));
+    // Khoản chi theo buổi (đi học): tiền tự nhảy lên theo số buổi đã ghi trong tháng.
+    // Khoản thu có buổi con: tiền = tổng các buổi con của tháng.
+    return applyEntries(applySessions(base, sessionsDoneMap(s.sessions, m)), s.entries, m);
   });
 }
 
