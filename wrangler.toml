@@ -1,0 +1,15 @@
+# Cấu hình máy chủ đồng bộ (Cloudflare Worker) khi deploy từ thư mục gốc của repo.
+# Mã nguồn nằm trong worker/. Vercel bỏ qua file này; app web vẫn deploy trên Vercel.
+name = "thu-chi-sync"
+main = "worker/src/index.ts"
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "thu-chi-sync"
+database_id = "4a1d1fa6-cd49-43ba-8670-be0c7b2815df"
+
+[vars]
+ALLOWED_ORIGINS = "*"
