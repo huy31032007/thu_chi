@@ -76,3 +76,30 @@ describe('computeMonth — hụt tiền, cắt theo thứ tự (quyết định 
     expect(s.cuts.map((c) => [c.key, c.amount])).toEqual([['fun', 500_000]]);
   });
 });
+
+describe('computeMonth — thu nhập đi dạy (extraIncome)', () => {
+  const plan = items();
+  const base = computeMonth(plan);
+
+  it('cộng vào thu, phần còn lại và phần hứng dư; chi không đổi', () => {
+    const t = computeMonth(plan, { extraIncome: 480_000 });
+    expect(t.income).toBe(base.income + 480_000);
+    expect(t.expense).toBe(base.expense);
+    expect(t.surplus).toBe(base.surplus + 480_000);
+    expect(t.remainder).toBe(base.remainder + 480_000);
+    expect(t.allocations[t.remainderItemId!]).toBe(620_000 + 480_000);
+    expect(t.split.buffer + t.split.stocks).toBe(620_000 + 480_000);
+  });
+
+  it('không có / bằng 0 thì y hệt cũ; giá trị âm bị bỏ qua', () => {
+    expect(computeMonth(plan, { extraIncome: 0 })).toEqual(base);
+    expect(computeMonth(plan, { extraIncome: undefined })).toEqual(base);
+    expect(computeMonth(plan, { extraIncome: -5 })).toEqual(base);
+  });
+
+  it('giúp hết âm: chi vượt thu nhưng có thu đi dạy thì không còn cảnh báo', () => {
+    const only = plan.filter((i) => i.section === 'expense');
+    expect(computeMonth(only).warnings).toContain('chi_over_income');
+    expect(computeMonth(only, { extraIncome: 3_000_000 }).warnings).not.toContain('chi_over_income');
+  });
+});

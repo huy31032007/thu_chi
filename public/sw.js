@@ -3,7 +3,7 @@
 // - Mở trang: thử mạng trước (để nhận bản mới), mất mạng thì dùng bản đã lưu.
 // - File tĩnh (tên có mã hash): dùng bản đã lưu trước.
 // Dữ liệu thu chi KHÔNG đi qua đây: nó nằm trong IndexedDB trên máy.
-const CACHE = 'thu-chi-v3';
+const CACHE = 'thu-chi-v4';
 // Một số máy chủ gửi "Vary: Origin"; script module có header Origin nên phải bỏ qua Vary khi tra.
 const MATCH = { ignoreVary: true };
 const SHELL = ['./', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];

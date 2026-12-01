@@ -1696,7 +1696,7 @@ h1[tabindex='-1']:focus {
   font-weight: 600;
 }
 
-/* ───── Tìm / lọc / sắp xếp trong Kế hoạch ───── */
+/* ───── Lọc / sắp xếp trong Kế hoạch ───── */
 .plan-tools {
   margin: 0 16px 14px;
   display: flex;
@@ -1705,22 +1705,8 @@ h1[tabindex='-1']:focus {
 }
 .plan-tools-row {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
-}
-.plan-search {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 0 14px;
-  font: inherit;
-  font-size: 1rem;
-  color: var(--label);
-}
-.plan-search::placeholder {
-  color: var(--label-3);
 }
 .plan-sort select {
   height: 44px;
@@ -1749,4 +1735,262 @@ h1[tabindex='-1']:focus {
 .chip-n {
   font-size: 0.75rem;
   color: var(--label-2);
+}
+
+/* ═════════ Đi dạy ═════════ */
+.orange {
+  color: var(--orange-ink);
+}
+.tag.green-tag {
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  color: var(--green-ink);
+}
+.teach-sum {
+  margin: 4px 16px 16px;
+  padding: 16px 16px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1), var(--hl);
+}
+.teach-sum-k {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.teach-total {
+  margin: 2px 0 12px;
+  font-family: var(--font-display);
+  font-size: 3rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.005em;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.teach-total .unit {
+  font-size: 1.5rem;
+  margin-left: 2px;
+  color: var(--label-2);
+  font-weight: 700;
+}
+.teach-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--sep);
+}
+.teach-stats .k {
+  font-size: 0.75rem;
+  color: var(--label-2);
+}
+.teach-stats .v {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.teach-debt {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--sep);
+  font-size: 0.8125rem;
+  color: var(--label-2);
+}
+.teach-row > .row {
+  min-height: 72px;
+  padding-right: 8px;
+}
+.teach-name {
+  display: block;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+.teach-name .tag {
+  margin-left: 8px;
+}
+.teach-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.teach-tags .tag {
+  margin-left: 0;
+  font-size: 0.75rem;
+  padding: 4px 8px;
+}
+.teach-plus {
+  flex: none;
+  min-width: 56px;
+  height: 48px;
+  margin-right: 14px;
+  border-radius: 14px;
+  background: var(--accent-press);
+  color: var(--on-accent);
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-press) 30%, transparent);
+  transition:
+    transform 0.16s var(--ease),
+    opacity 0.16s var(--ease);
+}
+.teach-plus:active {
+  transform: scale(0.92);
+  opacity: 0.9;
+}
+.link-btn {
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 0 4px;
+  color: var(--tint);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.teach-line {
+  width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 12px 14px 14px;
+  text-align: left;
+}
+.teach-line:active {
+  background: var(--fill);
+}
+
+/* Sheet học sinh */
+.teach-head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.teach-rate {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--label);
+}
+.teach-month {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+.teach-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.teach-add-fields {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+.teach-add-fields .grow {
+  flex: 1;
+  min-width: 0;
+}
+.teach-lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--label-2);
+}
+.teach-lbl .field {
+  min-height: 48px;
+  font-size: 1rem;
+  color: var(--label);
+}
+.teach-sess > .row {
+  min-height: 56px;
+  padding-right: 4px;
+}
+.teach-sess .amt {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.mini-act {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--label-3);
+  border-radius: 12px;
+}
+.mini-act:active {
+  background: var(--fill);
+  color: var(--label);
+}
+.teach-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 16px 14px;
+  background: var(--fill);
+}
+.teach-edit-btns {
+  display: flex;
+  gap: 10px;
+}
+.teach-edit-btns .btn {
+  flex: 1;
+  min-height: 46px;
+}
+.teach-pay-body {
+  padding: 0 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.teach-pay-line {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 0.9375rem;
+  min-height: 32px;
+  align-items: center;
+}
+.teach-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--red-tint);
+}
+.teach-confirm p {
+  color: var(--red-ink);
+}
+.teach-danger {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.teach-cta {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -16px calc(-1 * (env(safe-area-inset-bottom) + 20px));
+  padding: 10px 16px calc(env(safe-area-inset-bottom) + 14px);
+  background: color-mix(in srgb, var(--sheet-bg) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 0.5px solid var(--sep);
+}
+.toast.top {
+  bottom: auto;
+  top: calc(env(safe-area-inset-top) + 12px);
+}
+@media (max-width: 380px) {
+  .teach-total {
+    font-size: 2.5rem;
+  }
 }

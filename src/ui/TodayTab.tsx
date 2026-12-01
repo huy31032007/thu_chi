@@ -1,9 +1,10 @@
 import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, dayNum, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
 import { fmtK, speakVnd, toK } from '../core/money';
-import { effectiveItems, todayView } from '../app/derive';
+import { effectiveItems, teachingOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
+import { QuickPlus } from './TeachTab';
 import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   onReconcile: () => void;
   onDeficit: () => void;
   onBackup: () => void;
+  onOpenTeach: () => void;
+  onOpenStudent: (id: string) => void;
 }
 
 const PRIORITY_SUB: Record<number, string> = { 0: 'Bắt buộc', 1: 'Thiết yếu', 2: 'Không bắt buộc', 3: 'Đầu tư' };
@@ -52,6 +55,40 @@ export function TodayTab(p: Props) {
     </div>
   );
 
+  const teach = teachingOf(s, m);
+  const teachRows = teach.rows.filter((r) => !r.student.archived);
+  const teachBlock = (
+    teachRows.length > 0 && (
+        <section class="group" aria-labelledby="teach-h">
+          <h2 class="group-h" id="teach-h">
+            <span>Đi dạy tháng này</span>
+            <button class="link-btn" onClick={p.onOpenTeach}>
+              Mở Đi dạy
+            </button>
+          </h2>
+          <div class="card">
+            {teachRows.map((r) => (
+              <div class="row-wrap teach-row" key={r.student.id}>
+                <button class="row" onClick={() => p.onOpenStudent(r.student.id)} aria-label={`${r.student.name}, ${r.month.count} buổi tháng này. Mở chi tiết`}>
+                  <span class="grow">
+                    <span class="teach-name">{r.student.name}</span>
+                    <span class="s num">
+                      {r.month.count > 0 ? `${r.month.count} buổi · ${fmtK(r.month.total)}` : `${fmtK(r.student.rate)}/buổi · chưa có buổi`}
+                    </span>
+                  </span>
+                </button>
+                <QuickPlus student={r.student} t={t} onOpen={p.onOpenStudent} />
+              </div>
+            ))}
+          </div>
+          <p class="group-f num">
+            {teach.month.count} buổi · {fmtK(teach.month.total)}
+            {teach.month.outstanding > 0 && <> · chưa thu <span class="orange">{fmtK(teach.month.outstanding)}</span></>}
+          </p>
+        </section>
+      )
+  );
+
   if (!items.length) {
     return (
       <main class="screen" aria-labelledby="today-h">
@@ -63,6 +100,7 @@ export function TodayTab(p: Props) {
             Mở Kế hoạch
           </button>
         </div>
+        {teachBlock}
       </main>
     );
   }
@@ -86,8 +124,7 @@ export function TodayTab(p: Props) {
 
   const backupAge = s.settings.lastBackupAt ? diffDays(t, s.settings.lastBackupAt.slice(0, 10)) : null;
   const fund = v.fund;
-  const sessionItems = items.filter((i) => i.bySession);
-  const eduIn = sessionItems.filter((i) => i.section === 'income').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
+  const sessionItems = items.filter((i) => i.bySession && i.section === 'expense');
   const eduOut = sessionItems.filter((i) => i.section === 'expense').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
 
   return (
@@ -245,15 +282,13 @@ export function TodayTab(p: Props) {
       </section>
 
 
+      {teachBlock}
+
       {sessionItems.length > 0 && (
         <section class="group" aria-labelledby="edu-h">
           <h2 class="group-h" id="edu-h">
-            <span>Giáo dục tháng này</span>
-            <span class="num">
-              {eduIn > 0 && <span class="green">+{fmtK(eduIn)}</span>}
-              {eduIn > 0 && eduOut > 0 && ' · '}
-              {eduOut > 0 && <span>−{fmtK(eduOut)}</span>}
-            </span>
+            <span>Đi học tháng này</span>
+            <span class="num">{eduOut > 0 && <span>−{fmtK(eduOut)}</span>}</span>
           </h2>
           <div class="card">
             {sessionItems.map((it) => (
@@ -261,15 +296,15 @@ export function TodayTab(p: Props) {
                 <div class="row">
                   <span class="grow">
                     <span class="t">{it.label}</span>
-                    <span class="s">{sessionSummary(it, it.section === 'income')}</span>
+                    <span class="s">{sessionSummary(it, false)}</span>
                   </span>
-                  <Money v={it.unitAmount * (it.sessionsDone ?? 0)} class={'amt' + (it.section === 'income' ? ' green' : '')} />
+                  <Money v={it.unitAmount * (it.sessionsDone ?? 0)} class="amt" />
                 </div>
                 <SessionControls item={it} month={m} t={t} />
               </div>
             ))}
           </div>
-          <p class="group-f">Mỗi buổi bạn bấm +1, tiền của khoản tự tăng. Thận trọng chỉ tính các buổi đã dạy.</p>
+          <p class="group-f">Mỗi buổi bạn bấm +1, tiền chi của khoản tự tăng. Thận trọng chỉ tính các buổi đã học.</p>
         </section>
       )}
 

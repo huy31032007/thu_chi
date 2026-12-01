@@ -1,6 +1,5 @@
 // Lọc và sắp xếp các khoản trong kế hoạch. Hàm thuần, không đổi dữ liệu gốc.
 
-import { fold } from './money';
 import { groupIdOf, isEduGroup } from './plan';
 import type { PlanGroup, PlanItem } from './types';
 
@@ -8,12 +7,11 @@ export type SortMode = 'default' | 'amount-desc' | 'amount-asc' | 'name' | 'date
 export type TagFilter = 'all' | 'edu' | 'session' | 'autopay' | 'guess' | 'usd';
 
 export interface PlanViewOptions {
-  query: string;
   tag: TagFilter;
   sort: SortMode;
 }
 
-export const DEFAULT_VIEW: PlanViewOptions = { query: '', tag: 'all', sort: 'default' };
+export const DEFAULT_VIEW: PlanViewOptions = { tag: 'all', sort: 'default' };
 
 export const SORT_LABELS: Record<SortMode, string> = {
   default: 'Mặc định',
@@ -33,7 +31,7 @@ export const TAG_LABELS: Record<TagFilter, string> = {
 };
 
 export function isFiltered(o: PlanViewOptions): boolean {
-  return o.query.trim() !== '' || o.tag !== 'all';
+  return o.tag !== 'all';
 }
 
 /** Thứ tự theo ngày trong tháng: ngày cố định → số ngày; cuối tháng → 32; hằng tuần → 33; không có ngày → 99. */
@@ -69,13 +67,6 @@ export function matchesTag(it: PlanItem, groups: readonly PlanGroup[], tag: TagF
   }
 }
 
-export function matchesQuery(it: PlanItem, query: string): boolean {
-  const q = fold(query);
-  if (!q) return true;
-  const hay = fold(`${it.label} ${it.sourceText}`);
-  return q.split(/\s+/).every((w) => hay.includes(w));
-}
-
 /** Sắp xếp ổn định (cùng giá trị giữ nguyên thứ tự ban đầu). Trả về bản sao. */
 export function sortItems(items: readonly PlanItem[], mode: SortMode): PlanItem[] {
   const idx = new Map(items.map((it, i) => [it.id, i]));
@@ -97,15 +88,14 @@ export function sortItems(items: readonly PlanItem[], mode: SortMode): PlanItem[
 
 export function viewItems(items: readonly PlanItem[], groups: readonly PlanGroup[], o: PlanViewOptions): PlanItem[] {
   return sortItems(
-    items.filter((it) => matchesTag(it, groups, o.tag) && matchesQuery(it, o.query)),
+    items.filter((it) => matchesTag(it, groups, o.tag)),
     o.sort,
   );
 }
 
-/** Số khoản khớp từng bộ lọc (để hiện trên nút lọc). Các bộ lọc khác nhau đếm độc lập, có áp từ khoá tìm kiếm. */
-export function tagCounts(items: readonly PlanItem[], groups: readonly PlanGroup[], query: string): Record<TagFilter, number> {
-  const base = items.filter((it) => matchesQuery(it, query));
+/** Số khoản khớp từng bộ lọc (để hiện trên nút lọc). Các bộ lọc khác nhau đếm độc lập. */
+export function tagCounts(items: readonly PlanItem[], groups: readonly PlanGroup[]): Record<TagFilter, number> {
   const out = {} as Record<TagFilter, number>;
-  for (const t of Object.keys(TAG_LABELS) as TagFilter[]) out[t] = base.filter((it) => matchesTag(it, groups, t)).length;
+  for (const t of Object.keys(TAG_LABELS) as TagFilter[]) out[t] = items.filter((it) => matchesTag(it, groups, t)).length;
   return out;
 }

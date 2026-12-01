@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { receivedAmountOf, splitInflow, waitingText, type Occurrence } from '../core/cashflow';
+import { splitInflow, waitingText, type Occurrence } from '../core/cashflow';
 import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
 import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
@@ -403,8 +403,7 @@ export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
     return false;
   }
   const verb = occ.section === 'income' ? 'đã nhận' : 'đã trả';
-  // Khoản thu theo buổi: nhận theo số buổi đã dạy (nếu có); sửa lại được trong bảng chia.
-  const paid = receivedAmountOf(occ);
+  const paid = occ.amount;
   commit(`Đã đánh dấu ${occ.label} ${verb}.`, (st) => {
     const next: AppState = {
       ...st,
@@ -458,6 +457,11 @@ export function unreceiveExtra(occId: string) {
 
 type FieldResult = { ok: true } | { ok: false; field: 'name' | 'rate' | 'date'; message: string };
 
+/** Lỗi nhập học sinh thuộc ô tên hay ô đơn giá (theo nội dung thông báo của validateStudent). */
+function fieldOfError(message: string): 'name' | 'rate' {
+  return /^(Nhập tên|Tên tối đa)/.test(message) ? 'name' : 'rate';
+}
+
 function parseRate(text: string): number | null {
   const r = parseAmount(text);
   return r.ok ? r.amount : null;
@@ -466,7 +470,7 @@ function parseRate(text: string): number | null {
 export function addStudent(name: string, rateText: string, t: ISODate): FieldResult {
   const rate = parseRate(rateText);
   const err = validateStudent(name, rate);
-  if (err) return { ok: false, field: normalizeName(name) ? 'rate' : 'name', message: err };
+  if (err) return { ok: false, field: fieldOfError(err), message: err };
   if (state.students.some((x) => !x.archived && normalizeName(x.name).toLowerCase() === normalizeName(name).toLowerCase())) {
     return { ok: false, field: 'name', message: 'Đã có học sinh tên này' };
   }
@@ -482,7 +486,7 @@ export function updateStudent(id: string, patch: { name?: string; rateText?: str
   const name = patch.name ?? cur.name;
   const rate = patch.rateText !== undefined ? parseRate(patch.rateText) : cur.rate;
   const err = validateStudent(name, rate);
-  if (err) return { ok: false, field: normalizeName(name) ? 'rate' : 'name', message: err };
+  if (err) return { ok: false, field: fieldOfError(err), message: err };
   const dup = state.students.some((x) => x.id !== id && !x.archived && normalizeName(x.name).toLowerCase() === normalizeName(name).toLowerCase());
   if (dup && !(patch.archived ?? cur.archived)) return { ok: false, field: 'name', message: 'Đã có học sinh tên này' };
   const label = patch.archived === true ? `Đã ẩn học sinh ${cur.name}.` : patch.archived === false ? `Đã hiện lại học sinh ${cur.name}.` : 'Đã lưu học sinh.';

@@ -9,20 +9,24 @@ import { horizonOccurrences } from '../app/derive';
 import { deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
 import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, ReconcileSheet } from './ActionSheets';
 import { CalendarTab } from './CalendarTab';
-import { haptic, IconCal, IconPlan, IconToday } from './common';
+import { haptic, IconCal, IconPlan, IconTeach, IconToday } from './common';
 import { ItemSheet } from './ItemSheet';
 import { PasteSheet } from './PasteSheet';
 import { PlanTab } from './PlanTab';
 import { SettingsSheet } from './SettingsSheet';
 import { SplitSheet } from './SplitSheet';
+import { AddStudentSheet, StudentSheet } from './StudentSheet';
+import { TeachTab } from './TeachTab';
 import { TodayTab } from './TodayTab';
 
-type Tab = 'today' | 'plan' | 'cal';
+type Tab = 'today' | 'plan' | 'teach' | 'cal';
 type SheetState =
   | null
   | { kind: 'settings'; link?: LinkPayload | null }
   | { kind: 'split'; occId: string }
   | { kind: 'item'; month: MonthId; id: string }
+  | { kind: 'student'; id: string }
+  | { kind: 'addStudent' }
   | { kind: 'paste' }
   | { kind: 'quick' }
   | { kind: 'inflow' }
@@ -36,7 +40,7 @@ interface Toast {
   token?: number;
 }
 
-const TAB_HASH: Record<Tab, string> = { today: '#hom-nay', plan: '#ke-hoach', cal: '#lich' };
+const TAB_HASH: Record<Tab, string> = { today: '#hom-nay', plan: '#ke-hoach', teach: '#di-day', cal: '#lich' };
 const tabFromHash = (): Tab => (Object.entries(TAB_HASH).find(([, h]) => h === location.hash)?.[0] as Tab) ?? 'today';
 
 export function App() {
@@ -46,6 +50,7 @@ export function App() {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [planMonth, setPlanMonth] = useState<MonthId>(monthOf(t));
+  const [teachMonth, setTeachMonth] = useState<MonthId>(monthOf(t));
   const [calDay, setCalDay] = useState<ISODate>(t);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -102,6 +107,18 @@ export function App() {
     switch (sheet.kind) {
       case 'settings':
         return <SettingsSheet s={s} t={t} onClose={close} onToast={(m) => showToast(m)} onReconcile={() => setSheet({ kind: 'reconcile' })} link={sheet.link} />;
+      case 'addStudent':
+        return <AddStudentSheet t={t} onClose={close} />;
+      case 'student':
+        return (
+          <StudentSheet
+            s={s}
+            t={t}
+            studentId={sheet.id}
+            onClose={close}
+            onCollected={(splitId) => setSheet({ kind: 'split', occId: splitId })}
+          />
+        );
       case 'paste':
         return <PasteSheet s={s} month={planMonth} onClose={close} onDone={close} />;
       case 'quick':
@@ -172,6 +189,11 @@ export function App() {
           onReconcile={() => setSheet({ kind: 'reconcile' })}
           onDeficit={() => setSheet({ kind: 'deficit' })}
           onBackup={backup}
+          onOpenTeach={() => {
+            setTeachMonth(monthOf(t));
+            setTab('teach');
+          }}
+          onOpenStudent={(id) => setSheet({ kind: 'student', id })}
         />
       )}
       {tab === 'plan' && (
@@ -183,6 +205,20 @@ export function App() {
           onEdit={(id) => setSheet({ kind: 'item', month: planMonth, id })}
           onPaste={() => setSheet({ kind: 'paste' })}
           onClose={() => setSheet({ kind: 'close' })}
+          onOpenTeach={() => {
+            setTeachMonth(planMonth);
+            setTab('teach');
+          }}
+        />
+      )}
+      {tab === 'teach' && (
+        <TeachTab
+          s={s}
+          t={t}
+          month={teachMonth}
+          onMonth={setTeachMonth}
+          onOpen={(id) => setSheet({ kind: 'student', id })}
+          onAdd={() => setSheet({ kind: 'addStudent' })}
         />
       )}
       {tab === 'cal' && (
@@ -209,6 +245,7 @@ export function App() {
             [
               ['today', 'Hôm nay', IconToday],
               ['plan', 'Kế hoạch', IconPlan],
+              ['teach', 'Đi dạy', IconTeach],
               ['cal', 'Lịch', IconCal],
             ] as const
           ).map(([k, label, Icon]) => (
@@ -220,8 +257,8 @@ export function App() {
         </div>
       </nav>
 
-      {toast && !sheet && (
-        <div class="toast" role="status">
+      {toast && (!sheet || sheet.kind === 'student') && (
+        <div class={'toast' + (sheet ? ' top' : '')} role="status">
           <span>{toast.text}</span>
           {toast.token !== undefined && (
             <button

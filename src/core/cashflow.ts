@@ -17,8 +17,6 @@ export interface Occurrence {
   amount: number;
   /** Gồm đệm tỷ giá: amount × (1 + fx%). */
   amountMax: number;
-  /** Chỉ khoản thu theo buổi: số tiền của các buổi ĐÃ diễn ra (Thận trọng dùng số này). */
-  amountSafe?: number;
   priority: Priority;
   autopay: boolean;
   account?: string;
@@ -46,7 +44,7 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
     if (it.section === 'allocation') continue;
     const section = it.section;
     const r = it.dateRule;
-    const mk = (date: ISODate, amount: number, index: number, count: number, safe?: number): Occurrence => ({
+    const mk = (date: ISODate, amount: number, index: number, count: number): Occurrence => ({
       id: `${monthId}:${it.id}:${index}`,
       itemId: it.id,
       monthId,
@@ -55,7 +53,6 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
       expected: date,
       latest: section === 'income' ? addDays(date, it.graceDays) : date,
       amount,
-      amountSafe: safe,
       amountMax: section === 'expense' ? Math.round(amount * (1 + (it.fxBufferPct || 0) / 100)) : amount,
       priority: it.priority,
       autopay: it.autopay,
@@ -65,10 +62,8 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
       index,
       count,
     });
-    // Thu theo buổi: chế độ Thận trọng chỉ tính các buổi đã diễn ra.
-    const safe = section === 'income' && it.bySession ? it.unitAmount * (it.sessionsDone ?? 0) : undefined;
-    if (r.kind === 'day') out.push(mk(dateInMonth(monthId, r.day), it.amount, 0, 1, safe));
-    else if (r.kind === 'last_day') out.push(mk(dateInMonth(monthId, 31), it.amount, 0, 1, safe));
+    if (r.kind === 'day') out.push(mk(dateInMonth(monthId, r.day), it.amount, 0, 1));
+    else if (r.kind === 'last_day') out.push(mk(dateInMonth(monthId, 31), it.amount, 0, 1));
     else if (r.kind === 'weekly') {
       const dates: ISODate[] = [];
       for (let d = 1; d <= daysInMonth(monthId); d++) {
@@ -77,13 +72,9 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
       }
       const n = Math.max(1, Math.min(dates.length, Math.round(it.quantity) || 1));
       const per = it.quantity > 1 && Math.round(it.quantity) === it.quantity ? it.unitAmount : Math.round(it.amount / n);
-      // Thu theo buổi hằng tuần: tiền các buổi đã dạy rải vào các lần sớm nhất (tổng = tiền đã dạy).
-      let earned = safe;
       for (let k = 0; k < n; k++) {
         const amt = k === n - 1 ? it.amount - per * (n - 1) : per;
-        const s = earned === undefined ? undefined : Math.max(0, Math.min(amt, earned));
-        if (s !== undefined && earned !== undefined) earned -= s;
-        out.push(mk(dates[k], amt, k, n, s));
+        out.push(mk(dates[k], amt, k, n));
       }
     }
   }
@@ -122,16 +113,6 @@ export interface ForecastDay {
   events: ForecastEvent[];
 }
 
-/** Số tiền vào dùng khi dự phóng: Thận trọng chỉ tính các buổi đã dạy với khoản thu theo buổi. */
-export function incomeAmount(o: Occurrence, mode: Mode): number {
-  return mode === 'safe' && o.amountSafe !== undefined ? o.amountSafe : o.amount;
-}
-
-/** Số tiền nhận mặc định khi đánh dấu "đã nhận": theo buổi thì tiền các buổi đã dạy (nếu có), còn lại theo kế hoạch. */
-export function receivedAmountOf(o: Occurrence): number {
-  return o.section === 'income' && o.amountSafe !== undefined && o.amountSafe > 0 ? o.amountSafe : o.amount;
-}
-
 export function isPending(o: Occurrence, status: StatusMap): boolean {
   return !status[o.id];
 }
@@ -165,7 +146,7 @@ export function forecast(inp: ForecastInput): ForecastDay[] {
   const byDate = new Map<ISODate, ForecastEvent[]>();
   for (const o of pending) {
     const { date, late } = effectiveDate(o, inp.today, inp.mode);
-    const ev: ForecastEvent = { occ: o, date, late, signed: o.section === 'income' ? incomeAmount(o, inp.mode) : -o.amountMax };
+    const ev: ForecastEvent = { occ: o, date, late, signed: o.section === 'income' ? o.amount : -o.amountMax };
     const list = byDate.get(date) ?? [];
     list.push(ev);
     byDate.set(date, list);

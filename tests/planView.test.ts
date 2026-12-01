@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_GROUPS, makePlanItem, toGrouped } from '../src/core/plan';
-import { DEFAULT_VIEW, dayKey, isFiltered, matchesQuery, sortItems, tagCounts, viewItems } from '../src/core/planView';
+import { DEFAULT_VIEW, dayKey, isFiltered, sortItems, tagCounts, viewItems } from '../src/core/planView';
 import type { PlanItem } from '../src/core/types';
 
 const K = 1000;
@@ -13,7 +13,7 @@ const items: PlanItem[] = [
   mk('xang', 'Xăng', 520 * K, { dateRule: { kind: 'weekly', weekday: 1 }, dateIsGuess: true }),
   mk('zoom', 'Zoom', 90 * K, { currency: 'USD', dateRule: { kind: 'last_day' } }),
   mk('abc', 'Ăn sáng', 90 * K, { dateRule: { kind: 'none' } }),
-  mk('day', 'Dạy thêm 1', 640 * K, { bySession: true, quantity: 4, unitAmount: 160 * K, dateRule: { kind: 'day', day: 30 } }, 'income'),
+  mk('day', 'Học thêm 1', 640 * K, { bySession: true, quantity: 4, unitAmount: 160 * K, dateRule: { kind: 'day', day: 30 } }),
 ];
 const ids = (xs: PlanItem[]) => xs.map((x) => x.id);
 
@@ -23,7 +23,7 @@ describe('sắp xếp', () => {
     expect(ids(sortItems(items, 'amount-asc'))).toEqual(['zoom', 'abc', 'xang', 'claude', 'day', 'hp']);
   });
   it('theo tên có dấu tiếng Việt', () => {
-    expect(ids(sortItems(items, 'name'))).toEqual(['abc', 'claude', 'day', 'hp', 'xang', 'zoom']);
+    expect(ids(sortItems(items, 'name'))).toEqual(['abc', 'claude', 'hp', 'day', 'xang', 'zoom']);
   });
   it('theo ngày: ngày cố định → cuối tháng → hằng tuần → không ngày', () => {
     expect(ids(sortItems(items, 'date'))).toEqual(['claude', 'hp', 'day', 'zoom', 'xang', 'abc']);
@@ -39,12 +39,6 @@ describe('sắp xếp', () => {
 
 describe('lọc', () => {
   const g = DEFAULT_GROUPS;
-  it('tìm kiếm không phân biệt dấu và hoa thường, nhiều từ phải cùng khớp', () => {
-    expect(matchesQuery(items[0], 'hoc phi')).toBe(true);
-    expect(matchesQuery(items[0], 'HỌC')).toBe(true);
-    expect(matchesQuery(items[0], 'hoc xang')).toBe(false);
-    expect(matchesQuery(items[0], '   ')).toBe(true);
-  });
   it('theo nhãn', () => {
     const f = (tag: 'edu' | 'session' | 'autopay' | 'guess' | 'usd') => ids(viewItems(items, g, { ...DEFAULT_VIEW, tag }));
     expect(f('edu')).toEqual(['hp', 'day']);
@@ -53,17 +47,16 @@ describe('lọc', () => {
     expect(f('guess')).toEqual(['xang']);
     expect(f('usd')).toEqual(['zoom']);
   });
-  it('kết hợp tìm kiếm + nhãn + sắp xếp', () => {
-    expect(ids(viewItems(items, g, { query: 'a', tag: 'all', sort: 'amount-asc' }))).toEqual(['abc', 'xang', 'claude', 'day']);
-    expect(ids(viewItems(items, g, { query: 'dạy', tag: 'edu', sort: 'name' }))).toEqual(['day']);
-    expect(viewItems(items, g, { query: 'khong co', tag: 'all', sort: 'default' })).toEqual([]);
+  it('kết hợp nhãn + sắp xếp', () => {
+    expect(ids(viewItems(items, g, { tag: 'edu', sort: 'amount-asc' }))).toEqual(['day', 'hp']);
+    expect(ids(viewItems(items, g, { tag: 'edu', sort: 'name' }))).toEqual(['hp', 'day']);
+    expect(ids(viewItems(items, g, { tag: 'all', sort: 'default' }))).toEqual(ids(items));
+    expect(viewItems(items, g, { tag: 'usd', sort: 'name' }).map((x) => x.id)).toEqual(['zoom']);
   });
   it('đếm theo nhãn và nhận biết đang lọc', () => {
-    expect(tagCounts(items, g, '')).toEqual({ all: 6, edu: 2, session: 1, autopay: 1, guess: 1, usd: 1 });
-    expect(tagCounts(items, g, 'hoc').edu).toBe(1);
+    expect(tagCounts(items, g)).toEqual({ all: 6, edu: 2, session: 1, autopay: 1, guess: 1, usd: 1 });
     expect(isFiltered(DEFAULT_VIEW)).toBe(false);
     expect(isFiltered({ ...DEFAULT_VIEW, sort: 'name' })).toBe(false); // sắp xếp không phải lọc
-    expect(isFiltered({ ...DEFAULT_VIEW, query: 'x' })).toBe(true);
     expect(isFiltered({ ...DEFAULT_VIEW, tag: 'usd' })).toBe(true);
   });
 });

@@ -10,6 +10,8 @@ export interface EngineOptions {
   /** % phần còn lại vào quỹ dự phòng cho tới khi đủ mục tiêu. */
   bufferPct?: number;
   cutOrder?: CutKey[];
+  /** Thu nhập ngoài các khoản kế hoạch (vd Đi dạy trong tháng), cộng vào tổng Thu. */
+  extraIncome?: number;
 }
 
 export interface Cut {
@@ -43,7 +45,7 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 /** Động cơ ngân sách tháng: hàm thuần. */
 export function computeMonth(items: PlanItem[], opts: EngineOptions = {}): MonthSummary {
   const cutOrder = opts.cutOrder ?? DEFAULT_CUT_ORDER;
-  const income = sum(items.filter((i) => i.section === 'income').map((i) => i.amount));
+  const income = sum(items.filter((i) => i.section === 'income').map((i) => i.amount)) + Math.max(0, Math.round(opts.extraIncome ?? 0));
   const expense = sum(items.filter((i) => i.section === 'expense').map((i) => i.amount));
   const surplus = income - expense;
   const allocs = items.filter((i) => i.section === 'allocation');

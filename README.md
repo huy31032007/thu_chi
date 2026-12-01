@@ -44,7 +44,7 @@ src/core/            TypeScript thuần, không phụ thuộc UI (dùng lại đ
   cashflow.ts        lần phát sinh theo ngày, dự phóng số dư (Bình thường/Thận trọng),
                      tiêu được hôm nay, phát hiện ngày hụt, chia khoản tiền vừa nhận
 src/app/             state bất biến + undo, migrate.ts (schema v1→v2), derive.ts (memo), IndexedDB, sao lưu, .ics
-src/ui/              Preact: 3 tab (Hôm nay, Kế hoạch, Lịch) + bảng trượt
+src/ui/              Preact: 4 tab (Hôm nay, Kế hoạch, Đi dạy, Lịch) + bảng trượt
 tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 3.7h
 ```
 
@@ -56,6 +56,8 @@ tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 
 - **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → quỹ dự phòng → khoản linh hoạt theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
 - **Ghi chép**: kế hoạch + đánh dấu đã trả/đã nhận, cộng thêm **Chi nhanh** (`cafe 45k`) và **Đối soát số dư**. Mọi thay đổi số dư là một bút toán; tick "Quỹ dự phòng"/"Chứng khoán" trong bảng chia là bút toán chuyển ra khỏi ví chi tiêu.
 - **Ngân sách linh hoạt (phong bì)**: tiền chia vào Đi chơi/Người yêu được giữ riêng và trừ khỏi Tiêu được. Chi nhanh gắn ngân sách → số dư và tiền giữ cùng giảm → Tiêu được không đổi. Chi đột xuất → Tiêu được giảm ngay.
+- **Đi dạy** (tab thứ 3): quản lý theo từng học sinh, hồ sơ gồm tên và mức thu cố định mỗi buổi. Buổi dạy không theo lịch cố định: bấm **+1** để ghi hôm nay (1 thao tác, cả ở tab Hôm nay), hoặc mở học sinh để thêm buổi theo ngày bất kỳ (dạy bù, học thêm) kèm ghi chú. Tiền = số buổi × đơn giá, tổng hợp theo tháng. Mỗi buổi là "Chưa thu" hoặc "Đã thu" để theo dõi công nợ; bấm **Đã thu** để thu các buổi đã chọn: tiền vào số dư và mở bảng chia tiền. Có thể hoàn lại một lần thu (số dư trả lại, các buổi về Chưa thu). Đổi đơn giá chỉ áp cho buổi chưa thu.
+- **Đi học** (khoản chi theo buổi trong Kế hoạch): bật "Tính theo buổi" ở khoản chi, mỗi lần bấm +1 tiền chi tự tăng.
 - **Hoàn tác**: mọi thao tác có toast Hoàn tác 5 giây.
 
 ## Còn thiếu (cần số liệu thật)

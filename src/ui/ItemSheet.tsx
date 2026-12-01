@@ -41,7 +41,8 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
 
   const unit = parseMoneyInput(unitText);
   // Theo buổi cho phép 0 buổi dự kiến: tiền chỉ xuất hiện khi bạn ghi buổi đã diễn ra.
-  const minQ = bySession ? 0 : 1;
+  const sessionMode = section === 'expense' && bySession;
+  const minQ = sessionMode ? 0 : 1;
   const q = Math.max(minQ, Math.min(99, Number.isFinite(qty) ? Math.round(qty) : minQ));
   const done = sessionsDoneMap(s.sessions, month)[item.id] ?? 0;
   const valid = unit !== null && unit >= 0 && label.trim().length > 0;
@@ -59,7 +60,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
       unitAmount: unit,
       quantity: q,
       amount: unit * q,
-      bySession: section !== 'allocation' && bySession,
+      bySession: section === 'expense' && bySession,
       sourceText: composeSource(label.trim(), unit, q),
       groupId: section === 'allocation' ? undefined : gid,
       section,
@@ -119,8 +120,8 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <input type="text" inputMode="decimal" placeholder="vd 130 hoặc 1tr6" value={unitText} onInput={(e) => setUnitText(e.currentTarget.value)} />
           </label>
           <div class="form-row">
-            <span>{bySession ? 'Số buổi dự kiến' : section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
-            <span class="stepper" role="group" aria-label={bySession ? 'Số buổi dự kiến' : 'Số lần'}>
+            <span>{sessionMode ? 'Số buổi dự kiến' : section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
+            <span class="stepper" role="group" aria-label={sessionMode ? 'Số buổi dự kiến' : 'Số lần'}>
               <button type="button" aria-label="Bớt 1" disabled={q <= minQ} onClick={() => setQty(q - 1)}>
                 −
               </button>
@@ -130,15 +131,15 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               </button>
             </span>
           </div>
-          {section !== 'allocation' && (
+          {section === 'expense' && (
             <label class="form-row">
               <span>Tính theo buổi</span>
               <input type="checkbox" class="switch" checked={bySession} onChange={(e) => setBySession(e.currentTarget.checked)} />
             </label>
           )}
-          {bySession && item.bySession && (
+          {section === 'expense' && bySession && item.bySession && (
             <div class="form-row">
-              <span>{section === 'income' ? 'Đã dạy tháng này' : 'Đã học tháng này'}</span>
+              <span>Đã học tháng này</span>
               <span class="stepper" role="group" aria-label="Số buổi đã diễn ra">
                 <button type="button" aria-label="Bỏ 1 buổi" disabled={done <= 0} onClick={() => removeSession(item.id, item.label, month)}>
                   −
@@ -151,7 +152,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             </div>
           )}
         </div>
-        {bySession && (
+        {section === 'expense' && bySession && (
           <p class="group-f" style={{ marginTop: '-8px' }}>
             {item.bySession
               ? 'Mỗi buổi đã diễn ra làm tiền của khoản tự tăng. Nếu số buổi thực tế nhiều hơn dự kiến, tiền tính theo số thực tế.'

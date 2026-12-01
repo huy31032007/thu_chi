@@ -6,7 +6,9 @@ import { DEFAULT_CUT_ORDER } from '../core/engine';
 import type { ISODate, MonthId } from '../core/dates';
 import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
-import { autoSession, GROUP_EXPENSE_EDU, GROUP_EXPENSE_FIXED, GROUP_INCOME_EDU, GROUP_INCOME_FIXED, groupsOrDefault, toGrouped, withEducationGroups } from '../core/plan';
+import { groupIdOf } from '../core/plan';
+import { fold } from '../core/money';
+import { normalizeName } from '../core/teaching';
 import type { CutKey, LedgerEntry, PlanGroup, PlanItem, SessionLog, Student, TeachPayment, TeachSession, TransferOut, WalletTag } from '../core/types';
 
 export const SCHEMA_VERSION = 5;
@@ -130,6 +132,57 @@ function migrateItem(raw: Record<string, unknown>): PlanItem {
   };
 }
 
+
+// ───────────── Hành vi ĐÓNG BĂNG của schema ≤ 4 ─────────────
+// Các hàm dưới đây là bản sao cục bộ của cách xếp thư mục/theo buổi tại thời điểm schema 3–4,
+// để migration cũ luôn cho cùng một kết quả dù module kế hoạch hiện tại đã đổi (vd bỏ thư mục "Giáo dục (dạy học)").
+
+const G_INCOME_EDU = 'thu-giao-duc';
+const G_EXPENSE_EDU = 'chi-giao-duc';
+const G_INCOME_FIXED = 'thu-co-dinh';
+const G_EXPENSE_FIXED = 'chi-co-dinh';
+const G_EXPENSE_EXTRA = 'chi-them';
+
+const LEGACY_GROUPS: readonly PlanGroup[] = [
+  { id: G_INCOME_EDU, section: 'income', name: 'Giáo dục (dạy học)' },
+  { id: G_INCOME_FIXED, section: 'income', name: 'Các khoản thu cố định' },
+  { id: G_EXPENSE_EDU, section: 'expense', name: 'Giáo dục (đi học)' },
+  { id: G_EXPENSE_FIXED, section: 'expense', name: 'Các khoản chi cố định' },
+  { id: G_EXPENSE_EXTRA, section: 'expense', name: 'Các khoản chi tiêu thêm' },
+];
+
+const legacyIsEduGroup = (id: string) => id === G_INCOME_EDU || id === G_EXPENSE_EDU;
+
+function legacyGroupsOrDefault(groups: readonly PlanGroup[] | undefined): PlanGroup[] {
+  return groups && groups.length ? [...groups] : LEGACY_GROUPS.map((g) => ({ ...g }));
+}
+
+function legacyWithEducationGroups(groups: readonly PlanGroup[]): PlanGroup[] {
+  const out = [...groups];
+  for (const def of LEGACY_GROUPS.filter((g) => legacyIsEduGroup(g.id))) {
+    if (out.some((g) => g.id === def.id)) continue;
+    const first = out.findIndex((g) => g.section === def.section);
+    out.splice(first < 0 ? out.length : first, 0, { ...def });
+  }
+  return out;
+}
+
+function legacyAutoSession(it: PlanItem): PlanItem {
+  if (it.bySession !== undefined || !it.groupId || !legacyIsEduGroup(it.groupId)) return it;
+  return Number.isInteger(it.quantity) && it.quantity > 1 ? { ...it, bySession: true } : it;
+}
+
+function legacyToGrouped(it: PlanItem): PlanItem {
+  if (it.section === 'allocation') {
+    if (it.isRemainder) return it;
+    return { ...it, section: 'expense', groupId: G_EXPENSE_EXTRA, priority: 2, cutKey: undefined, dateRule: { kind: 'none' }, dateIsGuess: false };
+  }
+  if (it.groupId) return legacyAutoSession(it);
+  const edu = isEducationLabel(it.label);
+  const gid = it.section === 'income' ? (edu ? G_INCOME_EDU : G_INCOME_FIXED) : edu ? G_EXPENSE_EDU : G_EXPENSE_FIXED;
+  return legacyAutoSession({ ...it, groupId: gid });
+}
+
 /** v1 → v2: thêm sổ phát sinh, ghi đè ngày, chốt tháng, ví/tiền tệ; chuyển các lần đã chuyển quỹ/chứng khoán thành bút toán. */
 function v1to2(r: Record<string, unknown>): Record<string, unknown> {
   const months: Record<string, MonthData> = {};
@@ -165,8 +218,8 @@ function v2to3(r: Record<string, unknown>): Record<string, unknown> {
   for (const [k, m] of Object.entries(isObj(r.months) ? r.months : {})) {
     if (!isObj(m)) continue;
     const md = m as unknown as MonthData;
-    const items = Array.isArray(md.items) ? md.items.map(toGrouped) : [];
-    months[k] = { ...md, items, groups: groupsOrDefault(md.groups) };
+    const items = Array.isArray(md.items) ? md.items.map(legacyToGrouped) : [];
+    months[k] = { ...md, items, groups: legacyGroupsOrDefault(md.groups) };
   }
   return { ...r, months, schemaVersion: 3 };
 }
@@ -175,19 +228,19 @@ function v2to3(r: Record<string, unknown>): Record<string, unknown> {
  * v3 → v4: thêm sổ buổi; chèn thư mục Giáo dục lên đầu mỗi nhóm; chuyển các khoản dạy/học có sẵn
  * (đang nằm ở thư mục cố định mặc định) vào đó; khoản giáo dục có nhiều buổi → tính theo buổi.
  */
-function v3to4(r: Record<string, unknown>): Record<string, unknown> {
+export function v3to4(r: Record<string, unknown>): Record<string, unknown> {
   const months: Record<string, MonthData> = {};
   for (const [k, m] of Object.entries(isObj(r.months) ? r.months : {})) {
     if (!isObj(m)) continue;
     const md = m as unknown as MonthData;
-    const groups = withEducationGroups(groupsOrDefault(md.groups));
+    const groups = legacyWithEducationGroups(legacyGroupsOrDefault(md.groups));
     const items = (Array.isArray(md.items) ? md.items : []).map((it) => {
       let x = it;
-      const inDefaultFixed = !x.groupId || x.groupId === GROUP_INCOME_FIXED || x.groupId === GROUP_EXPENSE_FIXED;
+      const inDefaultFixed = !x.groupId || x.groupId === G_INCOME_FIXED || x.groupId === G_EXPENSE_FIXED;
       if ((x.section === 'income' || x.section === 'expense') && inDefaultFixed && isEducationLabel(x.label)) {
-        x = { ...x, groupId: x.section === 'income' ? GROUP_INCOME_EDU : GROUP_EXPENSE_EDU };
+        x = { ...x, groupId: x.section === 'income' ? G_INCOME_EDU : G_EXPENSE_EDU };
       }
-      return autoSession(x);
+      return legacyAutoSession(x);
     });
     months[k] = { ...md, groups, items };
   }
@@ -201,12 +254,90 @@ export class NewerSchemaError extends Error {
   }
 }
 
+const THU_GIAO_DUC = 'thu-giao-duc';
+const validRate = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0;
+
 /**
- * v4 → v5: thêm Đi dạy (học sinh, buổi dạy, lần thu).
- * TODO(worker A): chuyển các khoản thu bySession cũ thành học sinh + buổi dạy rồi bỏ khỏi kế hoạch.
+ * v4 → v5: thêm Đi dạy (học sinh, buổi dạy, lần thu). Các khoản thu theo buổi cũ được gom thành học sinh
+ * (id tất định từ tên + đơn giá, nên hai máy cùng migrate ra cùng kết quả), mỗi buổi đã ghi thành một TeachSession
+ * chưa thu, rồi khoản và sổ buổi của chúng bị bỏ khỏi kế hoạch. Khoản CHI theo buổi (đi học) giữ nguyên.
  */
-function v4to5(r: Record<string, unknown>): Record<string, unknown> {
-  return { ...r, students: [], teachSessions: [], teachPayments: [], schemaVersion: 5 };
+export function v4to5(r: Record<string, unknown>): Record<string, unknown> {
+  const monthsIn = isObj(r.months) ? r.months : {};
+  const monthIds = Object.keys(monthsIn).sort();
+  const logsIn: SessionLog[] = Array.isArray(r.sessions) ? (r.sessions as SessionLog[]) : [];
+
+  // itemId → học sinh (hoặc null nếu đơn giá không hợp lệ: vẫn xoá khoản, không tạo học sinh).
+  const itemStudent = new Map<string, { id: string; rate: number } | null>();
+  const students = new Map<string, Student>();
+  const months: Record<string, unknown> = {};
+
+  for (const k of monthIds) {
+    const m = monthsIn[k];
+    if (!isObj(m) || !Array.isArray(m.items)) {
+      months[k] = m;
+      continue;
+    }
+    const kept: unknown[] = [];
+    const removed: PlanItem[] = [];
+    for (const raw of m.items) {
+      const it = raw as PlanItem;
+      if (isObj(raw) && it.section === 'income' && it.bySession === true) removed.push(it);
+      else kept.push(raw);
+    }
+    for (const it of removed) {
+      const name = normalizeName(String(it.label ?? ''));
+      if (!name || !validRate(it.unitAmount)) {
+        itemStudent.set(it.id, null);
+        continue;
+      }
+      const id = `st:${fold(name)}:${it.unitAmount}`;
+      itemStudent.set(it.id, { id, rate: it.unitAmount });
+      if (!students.has(id)) students.set(id, { id, name, rate: it.unitAmount, createdAt: `${k}-01` });
+    }
+    // Bỏ thư mục "Giáo dục (dạy học)" nếu không còn khoản nào trong đó (ở mọi tháng, kể cả tháng không có khoản theo buổi).
+    let groups = m.groups;
+    if (Array.isArray(groups)) {
+      const gs = groups as PlanGroup[];
+      const used = (kept as PlanItem[]).some((it) => isObj(it) && groupIdOf(it, gs) === THU_GIAO_DUC);
+      if (!used) groups = gs.filter((g) => g.id !== THU_GIAO_DUC);
+    }
+    months[k] = removed.length || groups !== m.groups ? { ...m, items: kept, groups } : m;
+  }
+
+  // Buổi đã ghi → TeachSession; log của khoản thu bị gỡ khỏi sổ buổi.
+  const earliest = new Map<string, ISODate>();
+  const made: TeachSession[] = [];
+  const keptLogs: SessionLog[] = [];
+  for (const log of logsIn) {
+    if (!itemStudent.has(log.itemId)) {
+      keptLogs.push(log);
+      continue;
+    }
+    const st = itemStudent.get(log.itemId);
+    if (!st) continue;
+    const n = Number.isInteger(log.count) && log.count > 0 ? log.count : 0;
+    for (let i = 0; i < n; i++) made.push({ id: `ts:${log.id}:${i}`, studentId: st.id, date: log.date, rate: st.rate });
+    if (n > 0 && (!earliest.get(st.id) || log.date < earliest.get(st.id)!)) earliest.set(st.id, log.date);
+  }
+  for (const [id, st] of students) {
+    const d = earliest.get(id);
+    if (d) students.set(id, { ...st, createdAt: d });
+  }
+
+  const oldStudents = Array.isArray(r.students) ? (r.students as Student[]) : [];
+  const oldSessions = Array.isArray(r.teachSessions) ? (r.teachSessions as TeachSession[]) : [];
+  const haveS = new Set(oldStudents.map((x) => x.id));
+  const haveT = new Set(oldSessions.map((x) => x.id));
+  return {
+    ...r,
+    months,
+    sessions: keptLogs,
+    students: [...oldStudents, ...[...students.values()].filter((x) => !haveS.has(x.id))],
+    teachSessions: [...oldSessions, ...made.filter((x) => !haveT.has(x.id))],
+    teachPayments: Array.isArray(r.teachPayments) ? r.teachPayments : [],
+    schemaVersion: 5,
+  };
 }
 
 /** Kiểm tra & nâng cấp dữ liệu nạp vào. Ném lỗi nếu không phải dữ liệu app hoặc từ phiên bản mới hơn. */

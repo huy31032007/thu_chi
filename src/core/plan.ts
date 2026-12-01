@@ -50,6 +50,7 @@ export function copyPlan(items: PlanItem[], idGen: () => string = newId): PlanIt
 
 // ───────────── Thư mục Thu / Chi ─────────────
 
+/** Thư mục thu giáo dục của bản cũ (nay thay bằng module Đi dạy); giữ hằng để dữ liệu cũ vẫn nhận diện được. */
 export const GROUP_INCOME_EDU = 'thu-giao-duc';
 export const GROUP_EXPENSE_EDU = 'chi-giao-duc';
 export const GROUP_INCOME_FIXED = 'thu-co-dinh';
@@ -57,7 +58,6 @@ export const GROUP_EXPENSE_FIXED = 'chi-co-dinh';
 export const GROUP_EXPENSE_EXTRA = 'chi-them';
 
 export const DEFAULT_GROUPS: readonly PlanGroup[] = [
-  { id: GROUP_INCOME_EDU, section: 'income', name: 'Giáo dục (dạy học)' },
   { id: GROUP_INCOME_FIXED, section: 'income', name: 'Các khoản thu cố định' },
   { id: GROUP_EXPENSE_EDU, section: 'expense', name: 'Giáo dục (đi học)' },
   { id: GROUP_EXPENSE_FIXED, section: 'expense', name: 'Các khoản chi cố định' },
@@ -66,10 +66,10 @@ export const DEFAULT_GROUPS: readonly PlanGroup[] = [
 
 export const isEduGroup = (id: string) => id === GROUP_INCOME_EDU || id === GROUP_EXPENSE_EDU;
 
-/** Thêm thư mục Giáo dục (nếu thiếu) lên đầu mỗi nhóm Thu/Chi. Giữ nguyên thư mục và thứ tự của người dùng. */
+/** Thêm thư mục Giáo dục (đi học) nếu thiếu, lên đầu nhóm Chi. Giữ nguyên thư mục và thứ tự của người dùng. */
 export function withEducationGroups(groups: readonly PlanGroup[]): PlanGroup[] {
   const out = [...groups];
-  for (const def of DEFAULT_GROUPS.filter((g) => isEduGroup(g.id))) {
+  for (const def of DEFAULT_GROUPS.filter((g) => g.id === GROUP_EXPENSE_EDU)) {
     if (out.some((g) => g.id === def.id)) continue;
     const first = out.findIndex((g) => g.section === def.section);
     out.splice(first < 0 ? out.length : first, 0, { ...def });
@@ -108,13 +108,13 @@ export function toGrouped(it: PlanItem): PlanItem {
   }
   if (it.groupId) return autoSession(it);
   const edu = isEducationLabel(it.label);
-  const gid = it.section === 'income' ? (edu ? GROUP_INCOME_EDU : GROUP_INCOME_FIXED) : edu ? GROUP_EXPENSE_EDU : GROUP_EXPENSE_FIXED;
+  const gid = it.section === 'income' ? GROUP_INCOME_FIXED : edu ? GROUP_EXPENSE_EDU : GROUP_EXPENSE_FIXED;
   return autoSession({ ...it, groupId: gid });
 }
 
-/** Khoản nằm trong thư mục Giáo dục và có nhiều buổi ("160x4") → tự tính theo buổi (chỉ khi chưa chọn). */
+/** Khoản CHI nằm trong thư mục Giáo dục và có nhiều buổi ("160x4") → tự tính theo buổi (chỉ khi chưa chọn). Khoản thu đi dạy do module Đi dạy lo. */
 export function autoSession(it: PlanItem): PlanItem {
-  if (it.bySession !== undefined || !it.groupId || !isEduGroup(it.groupId)) return it;
+  if (it.section !== 'expense' || it.bySession !== undefined || !it.groupId || !isEduGroup(it.groupId)) return it;
   return Number.isInteger(it.quantity) && it.quantity > 1 ? { ...it, bySession: true } : it;
 }
 

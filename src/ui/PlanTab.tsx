@@ -4,9 +4,9 @@ import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { effectiveItems, summaryOf } from '../app/derive';
+import { effectiveItems, summaryOf, teachingOf } from '../app/derive';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { IconChevron, IconFolder, IconTeach, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
 import { SessionControls, sessionSummary } from './SessionControls';
 
 interface Props {
@@ -17,6 +17,7 @@ interface Props {
   onEdit: (id: string) => void;
   onPaste: () => void;
   onClose: () => void;
+  onOpenTeach: () => void;
 }
 
 type GroupEdit = { mode: 'new'; section: 'income' | 'expense' } | { mode: 'edit'; group: PlanGroup; count: number; last: boolean };
@@ -175,7 +176,7 @@ function GroupAdder({ month, group }: { month: MonthId; group: PlanGroup }) {
   );
 }
 
-export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Props) {
+export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose, onOpenTeach }: Props) {
   const raw = s.months[month]?.items ?? [];
   // Có số buổi thực tế (khoản theo buổi: tiền tự nhảy theo buổi đã ghi).
   const items = raw.length ? effectiveItems(s, month) : [];
@@ -183,12 +184,13 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const prev = addMonths(month, -1);
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
+  const teach = teachingOf(s, month);
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<PlanViewOptions>(DEFAULT_VIEW);
   const filtered = isFiltered(view);
   // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Quỹ & Đầu tư không bị lọc).
-  const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups, view.query);
+  const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups);
   let shownTotal = 0;
 
   const rem = items.find((i) => i.isRemainder);
@@ -275,6 +277,24 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             </section>
           );
         })}
+        {section === 'income' && !filtered && (teach.rows.length > 0 || teach.month.total > 0) && (
+          <button class="folder teach-line" onClick={onOpenTeach} aria-label={`Đi dạy, ${teach.month.count} buổi, ${fmtK(teach.month.total)}. Mở tab Đi dạy`}>
+            <span class="folder-icon income" aria-hidden="true">
+              <IconTeach />
+            </span>
+            <span class="folder-body">
+              <span class="folder-name">Đi dạy · {teach.month.count} buổi</span>
+              <span class="folder-meta">Tự tính từ tab Đi dạy</span>
+            </span>
+            <span class="amt-cell">
+              <NoteNum v={teach.month.total} class="amt math" />
+              <span class="unit">k</span>
+            </span>
+            <span class="folder-chev" aria-hidden="true">
+              <IconChevron size={18} />
+            </span>
+          </button>
+        )}
         {!filtered && (
           <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
             <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
@@ -354,18 +374,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
       )}
 
       {items.length > 0 && (
-        <div class="plan-tools" role="search">
+        <div class="plan-tools">
           <div class="plan-tools-row">
-            <input
-              type="search"
-              class="plan-search"
-              aria-label="Tìm khoản"
-              placeholder="Tìm khoản…"
-              autocomplete="off"
-              enterkeyhint="search"
-              value={view.query}
-              onInput={(e) => setView((v) => ({ ...v, query: e.currentTarget.value }))}
-            />
             <label class="plan-sort">
               <span class="sr-only">Sắp xếp</span>
               <select aria-label="Sắp xếp" value={view.sort} onChange={(e) => setView((v) => ({ ...v, sort: e.currentTarget.value as SortMode }))}>
