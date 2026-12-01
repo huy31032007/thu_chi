@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { migrate } from './migrate';
 import { applyRemoteState, getState, onChange } from './state';
 import { loadRaw, saveRaw } from './storage';
-import { SyncEngine, type SyncConfig, type SyncStatus } from './sync';
+import { decodeLink, SyncEngine, type LinkPayload, type SyncConfig, type SyncStatus } from './sync';
 
 const SYNC_KEY = 'sync';
 
@@ -20,12 +20,16 @@ export const sync = new SyncEngine({
 });
 
 let started = false;
+let markReady: () => void = () => undefined;
+/** Hoàn tất khi đã nạp cấu hình đồng bộ đã lưu (biết máy này đã bật đồng bộ hay chưa). */
+export const syncReady = new Promise<void>((r) => (markReady = r));
 
 /** Đồng bộ khi mở app, sau khi sửa (chờ 1,5 giây), khi quay lại app, khi có mạng lại, và mỗi phút. */
 export async function startSync(): Promise<void> {
   if (started) return;
   started = true;
   await sync.init();
+  markReady();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const soon = (ms = 1500) => {
     clearTimeout(timer);
@@ -42,4 +46,15 @@ export function useSyncStatus(): SyncStatus {
   const [s, set] = useState(sync.getStatus());
   useEffect(() => sync.subscribe(set), []);
   return s;
+}
+
+/**
+ * Đọc link kết nối trong địa chỉ trang (#sync=…) rồi xoá khỏi thanh địa chỉ ngay,
+ * để khoá không nằm lại trong lịch sử hay bị chia sẻ nhầm.
+ */
+export async function takeLinkFromUrl(): Promise<LinkPayload | null> {
+  const hash = location.hash;
+  if (!/sync=/.test(hash)) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return decodeLink(hash);
 }

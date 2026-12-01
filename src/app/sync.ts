@@ -2,7 +2,7 @@
 // app luôn ghi vào máy trước; có mạng thì kéo bản trên máy chủ, gộp ba chiều, rồi đẩy lên.
 
 import { deepEqual, merge3 } from '../core/merge3';
-import { deriveKeys, open, seal, type SyncKeys } from './crypto';
+import { deriveKeys, fromHex, open, seal, sha256Hex, type SyncKeys } from './crypto';
 import type { AppState } from './migrate';
 
 export interface SyncConfig {
@@ -47,6 +47,35 @@ export interface SyncDeps {
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;
   return merge3(base, local, remote, { additive: ['balance', 'bufferSaved'], prefer: 'local' });
+}
+
+export interface LinkPayload {
+  endpoint: string;
+  keyHex: string;
+  token: string;
+  vaultId: string;
+}
+
+const b64url = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+
+/** Mã hoá thông tin kết nối thành chuỗi dùng trong link: "sync=…". */
+export function encodeLink(p: LinkPayload): string {
+  return 'sync=' + b64url(JSON.stringify({ v: 1, e: p.endpoint, k: p.keyHex, t: p.token }));
+}
+
+/** Đọc "#sync=…" (hoặc chuỗi sau dấu #). Trả null nếu không hợp lệ. */
+export async function decodeLink(hash: string): Promise<LinkPayload | null> {
+  const m = /(?:^|[#&])sync=([A-Za-z0-9_-]+)/.exec(hash);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(unb64url(m[1])) as { v?: number; e?: unknown; k?: unknown; t?: unknown };
+    if (o.v !== 1 || typeof o.e !== 'string' || typeof o.k !== 'string' || typeof o.t !== 'string') return null;
+    if (!/^https?:\/\/\S+$/.test(o.e) || !/^[0-9a-f]{64}$/.test(o.k) || !/^[0-9a-f]{64}$/.test(o.t)) return null;
+    return { endpoint: o.e, keyHex: o.k, token: o.t, vaultId: await sha256Hex(fromHex(o.t)) };
+  } catch {
+    return null;
+  }
 }
 
 export class SyncError extends Error {
@@ -138,10 +167,19 @@ export class SyncEngine {
 
   /** Bước 1: suy khoá từ mật khẩu và xem máy chủ đã có dữ liệu chưa. */
   async probe(endpoint: string, passphrase: string): Promise<{ keys: SyncKeys; remote: RemoteRecord | null }> {
-    const keys = await deriveKeys(passphrase, this.deps.iterations);
+    return this.probeKeys(endpoint, await deriveKeys(passphrase, this.deps.iterations));
+  }
+
+  /** Như probe nhưng dùng khoá có sẵn (kết nối từ link). */
+  async probeKeys(endpoint: string, keys: SyncKeys): Promise<{ keys: SyncKeys; remote: RemoteRecord | null }> {
     const remote = await this.getRemote(endpoint, keys);
     if (remote) await this.decrypt(remote, keys); // kiểm tra giải mã được trước khi dùng
     return { keys, remote };
+  }
+
+  /** Nội dung link kết nối cho máy khác (chỉ dùng trong phần sau dấu #). Null nếu chưa bật đồng bộ. */
+  exportLink(): string | null {
+    return this.cfg ? encodeLink({ endpoint: this.cfg.endpoint, keyHex: this.cfg.keyHex, token: this.cfg.token, vaultId: this.cfg.vaultId }) : null;
   }
 
   /**

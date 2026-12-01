@@ -6,6 +6,7 @@ import { exportBackup, exportIcs, importBackup } from '../app/backup';
 import { todayView } from '../app/derive';
 import { setBufferSaved, updateSettings, type AppState } from '../app/state';
 import { IconChevron, parseMoneyInput, Sheet, SheetTop, toInput } from './common';
+import type { LinkPayload } from '../app/sync';
 import { SyncSection } from './SyncSection';
 
 const CUT_NAME: Record<CutKey, string> = { stocks: 'Chứng khoán', partner: 'Người yêu', fun: 'Đi chơi' };
@@ -38,7 +39,7 @@ function MoneyField({ id, label, value, onSave, placeholder }: { id: string; lab
   );
 }
 
-export function SettingsSheet({ s, t, onClose, onToast, onReconcile }: { s: AppState; t: ISODate; onClose: () => void; onToast: (m: string) => void; onReconcile: () => void }) {
+export function SettingsSheet({ s, t, onClose, onToast, onReconcile, link }: { s: AppState; t: ISODate; onClose: () => void; onToast: (m: string) => void; onReconcile: () => void; link?: LinkPayload | null }) {
   const st = s.settings;
   const v = todayView(s, t);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -73,7 +74,7 @@ export function SettingsSheet({ s, t, onClose, onToast, onReconcile }: { s: AppS
     <Sheet onClose={onClose} labelledBy="set-h">
       <SheetTop id="set-h" title="Cài đặt" onClose={onClose} />
 
-      <SyncSection s={s} onToast={onToast} />
+      <SyncSection s={s} onToast={onToast} link={link} />
 
       <section class="group">
         <h2 class="group-h">Tiền</h2>

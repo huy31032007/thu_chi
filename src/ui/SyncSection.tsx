@@ -1,7 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { randomPassphrase, type SyncKeys } from '../app/crypto';
 import type { AppState } from '../app/state';
-import type { RemoteRecord } from '../app/sync';
+import type { LinkPayload, RemoteRecord } from '../app/sync';
 import { DEFAULT_SYNC_URL, sync, useSyncStatus } from '../app/syncRuntime';
 
 const MIN_PASS = 10;
@@ -14,7 +14,7 @@ const hhmm = (iso?: string) => {
 
 type Step = { kind: 'form' } | { kind: 'choose'; keys: SyncKeys; remote: RemoteRecord } | { kind: 'create'; keys: SyncKeys };
 
-export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) => void }) {
+export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: string) => void; link?: LinkPayload | null }) {
   const status = useSyncStatus();
   const [endpoint, setEndpoint] = useState(sync.endpoint ?? DEFAULT_SYNC_URL);
   const [pass, setPass] = useState('');
@@ -35,6 +35,37 @@ export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) 
       setErr((e as Error).message || 'Có lỗi, thử lại.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Mở từ link kết nối: dùng khoá trong link, khỏi nhập mật khẩu.
+  useEffect(() => {
+    if (!link || sync.enabled) return;
+    setEndpoint(link.endpoint);
+    void run(async () => {
+      const { keys, remote } = await sync.probeKeys(link.endpoint, link);
+      if (remote && localEmpty) {
+        await sync.enable(link.endpoint, keys, remote, 'download');
+        onToast('Đã kết nối và tải dữ liệu về máy này.');
+      } else if (remote) setStep({ kind: 'choose', keys, remote });
+      else setStep({ kind: 'create', keys });
+    });
+  }, [link]);
+
+  const copyLink = async () => {
+    const part = sync.exportLink();
+    if (!part) return;
+    const url = `${location.origin}${location.pathname}#${part}`;
+    try {
+      const nav = navigator as Navigator & { share?: (d: { title?: string; url?: string }) => Promise<void> };
+      if (nav.share && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+        await nav.share({ title: 'Kết nối app thu chi', url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      onToast('Đã chép link kết nối. Gửi sang điện thoại rồi mở link.');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setErr('Không chép được link. Thử lại hoặc nhập mật khẩu trên điện thoại.');
     }
   };
 
@@ -95,6 +126,9 @@ export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) 
           <button class="btn" disabled={status.kind === 'syncing'} onClick={() => void sync.syncNow()}>
             Đồng bộ ngay
           </button>
+          <button class="btn gray" onClick={() => void copyLink()}>
+            Tạo link kết nối cho điện thoại
+          </button>
           {confirmOff ? (
             <>
               <p class="group-f">Tắt trên máy này: dữ liệu vẫn còn trên máy và trên máy chủ, chỉ ngừng đồng bộ. Bật lại bằng cùng mật khẩu.</p>
@@ -119,7 +153,11 @@ export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) 
             </button>
           )}
         </div>
-        <p class="group-f">Dữ liệu được mã hoá trên máy trước khi gửi; máy chủ không đọc được số liệu của bạn.</p>
+        {err && <p class="group-f red">{err}</p>}
+        <p class="group-f">
+          Dữ liệu được mã hoá trên máy trước khi gửi; máy chủ không đọc được số liệu của bạn. Link kết nối chứa khoá mở dữ liệu: chỉ gửi cho chính bạn (AirDrop, Ghi chú, Zalo "Cloud của tôi") và
+          xoá tin nhắn sau khi dùng.
+        </p>
       </section>
     );
   }
@@ -163,6 +201,15 @@ export function SyncSection({ s, onToast }: { s: AppState; onToast: (m: string) 
           </button>
         </div>
         {err && <p class="group-f red">{err}</p>}
+      </section>
+    );
+  }
+
+  if (link && busy) {
+    return (
+      <section class="group">
+        <h2 class="group-h">Đồng bộ</h2>
+        <p class="group-f" role="status">Đang kết nối bằng link…</p>
       </section>
     );
   }

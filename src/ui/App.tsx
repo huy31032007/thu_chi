@@ -3,6 +3,8 @@ import type { Occurrence } from '../core/cashflow';
 import { monthOf, type ISODate, type MonthId } from '../core/dates';
 import type { PlanItem } from '../core/types';
 import { exportBackup } from '../app/backup';
+import type { LinkPayload } from '../app/sync';
+import { sync, syncReady, takeLinkFromUrl } from '../app/syncRuntime';
 import { horizonOccurrences } from '../app/derive';
 import { deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
 import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, ReconcileSheet } from './ActionSheets';
@@ -18,7 +20,7 @@ import { TodayTab } from './TodayTab';
 type Tab = 'today' | 'plan' | 'cal';
 type SheetState =
   | null
-  | { kind: 'settings' }
+  | { kind: 'settings'; link?: LinkPayload | null }
   | { kind: 'split'; occId: string }
   | { kind: 'item'; month: MonthId; id: string }
   | { kind: 'paste' }
@@ -52,6 +54,13 @@ export function App() {
     setToast({ text, token });
     toastTimer.current = setTimeout(() => setToast(null), 5000);
   };
+
+  // Mở app bằng link kết nối (#sync=…) → mở sẵn Cài đặt và tự kết nối.
+  useEffect(() => {
+    void Promise.all([takeLinkFromUrl(), syncReady]).then(([l]) => {
+      if (l && !sync.enabled) setSheet({ kind: 'settings', link: l });
+    });
+  }, []);
 
   useEffect(() => {
     const on = () => setTabRaw(tabFromHash());
@@ -92,7 +101,7 @@ export function App() {
     if (!sheet) return null;
     switch (sheet.kind) {
       case 'settings':
-        return <SettingsSheet s={s} t={t} onClose={close} onToast={(m) => showToast(m)} onReconcile={() => setSheet({ kind: 'reconcile' })} />;
+        return <SettingsSheet s={s} t={t} onClose={close} onToast={(m) => showToast(m)} onReconcile={() => setSheet({ kind: 'reconcile' })} link={sheet.link} />;
       case 'paste':
         return <PasteSheet s={s} month={planMonth} onClose={close} onDone={close} />;
       case 'quick':

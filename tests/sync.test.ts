@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveKeys, open, randomPassphrase, seal } from '../src/app/crypto';
 import { emptyState, migrate, type AppState } from '../src/app/migrate';
-import { mergeStates, SyncEngine, type SyncConfig } from '../src/app/sync';
+import { decodeLink, encodeLink, mergeStates, SyncEngine, type SyncConfig } from '../src/app/sync';
 import { deepEqual, merge3 } from '../src/core/merge3';
 import { makePlanItem } from '../src/core/plan';
 import { handle, type VaultRecord, type VaultStore } from '../worker/src/handler';
@@ -214,5 +214,39 @@ describe('Đồng bộ 2 máy (máy tính ↔ điện thoại)', () => {
   it('mergeStates khi chưa có gốc → dùng bản máy chủ', () => {
     const r = { ...emptyState(), balance: 9 };
     expect(mergeStates(null, emptyState(), r)).toBe(r);
+  });
+});
+
+describe('Link kết nối', () => {
+  it('mã hoá/giải mã khứ hồi; link hỏng bị từ chối', async () => {
+    const k = await deriveKeys('mat-khau-dong-bo', IT);
+    const part = encodeLink({ endpoint: ORIGIN, keyHex: k.keyHex, token: k.token, vaultId: k.vaultId });
+    expect(part).toMatch(/^sync=[A-Za-z0-9_-]+$/);
+    expect(part).not.toContain('mat-khau');
+    const back = await decodeLink('#' + part);
+    expect(back).toEqual({ endpoint: ORIGIN, keyHex: k.keyHex, token: k.token, vaultId: k.vaultId });
+    expect(await decodeLink('#hom-nay')).toBeNull();
+    expect(await decodeLink('#sync=@@@')).toBeNull();
+    expect(await decodeLink('#sync=' + btoa('{"v":1,"e":"ftp://x","k":"1","t":"2"}'))).toBeNull();
+  });
+
+  it('máy thứ hai kết nối bằng link, không cần mật khẩu, tải đúng dữ liệu', async () => {
+    const store = memoryStore();
+    const pc = device(store, { ...emptyState(), balance: 4_321_000 });
+    const { keys } = await pc.engine.probe(ORIGIN, 'abcd-efgh-jkmn-pqrs-tuvw');
+    await pc.engine.enable(ORIGIN, keys, null, 'upload');
+    const link = await decodeLink('#' + pc.engine.exportLink()!);
+    const phone = device(store, emptyState());
+    const { keys: k2, remote } = await phone.engine.probeKeys(link!.endpoint, link!);
+    await phone.engine.enable(link!.endpoint, k2, remote, 'download');
+    expect(phone.get().balance).toBe(4_321_000);
+    phone.set((s) => ({ ...s, balance: s.balance - 1000 }));
+    await phone.engine.syncNow();
+    await pc.engine.syncNow();
+    expect(pc.get().balance).toBe(4_320_000);
+  });
+
+  it('chưa bật đồng bộ thì không có link', () => {
+    expect(device(memoryStore(), emptyState()).engine.exportLink()).toBeNull();
   });
 });
