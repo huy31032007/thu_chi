@@ -88,7 +88,7 @@ export function TeachTab({ s, t, month, onMonth, onOpen, onAdd }: Props) {
       {s.students.length === 0 ? (
         <div class="empty">
           <h2>Chưa có học sinh nào</h2>
-          <p>Thêm học sinh và mức thu mỗi buổi. Mỗi buổi dạy chỉ cần bấm +1, app tự tính tiền theo tháng và theo dõi khoản chưa thu.</p>
+          <p>Thêm học sinh và đơn giá mỗi buổi. Mỗi buổi dạy chỉ cần bấm +1, app tự tính tiền theo tháng và theo dõi khoản chưa thu.</p>
           <button class="btn" onClick={onAdd}>
             Thêm học sinh
           </button>

@@ -25,6 +25,8 @@ export function SplitSheet({ s, occId, occ, t, onClose, onUnreceive }: Props) {
   const actionable = sp.rows.filter((r) => r.kind !== 'keep');
   const doneCount = actionable.filter((r) => sp.done.includes(r.key)).length;
   const assigned = sp.rows.reduce((a, r) => a + r.amount, 0);
+  // Tiền về từ một lần thu Đi dạy: dùng đúng tên thao tác ở sheet học sinh.
+  const fromTeaching = !!sp.extraEntryId && s.teachPayments.some((p) => p.entryId === sp.extraEntryId);
 
   return (
     <Sheet onClose={onClose} labelledBy="split-h">
@@ -125,7 +127,7 @@ export function SplitSheet({ s, occId, occ, t, onClose, onUnreceive }: Props) {
         Xong
       </button>
       <button class="btn danger" onClick={onUnreceive}>
-        Bỏ đánh dấu đã nhận
+        {fromTeaching ? 'Hoàn lại lần thu' : 'Bỏ đánh dấu đã nhận'}
       </button>
     </Sheet>
   );

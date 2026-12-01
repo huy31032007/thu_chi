@@ -188,15 +188,6 @@ input[inputmode='numeric'] {
   min-height: 44px;
   padding: 0 16px;
 }
-.large-title {
-  margin: 0;
-  padding: 2px 20px 8px;
-  font-family: var(--font-display);
-  font-size: 2.125rem; /* 34 */
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-}
 .eyebrow {
   font-size: 0.9375rem;
   color: var(--label-2);
@@ -257,7 +248,6 @@ input[inputmode='numeric'] {
   margin: 0 0 6px;
   padding: 0 16px;
   font-size: 0.8125rem;
-  font-weight: 400;
   text-transform: none;
   color: var(--label-2);
   display: flex;
@@ -344,8 +334,6 @@ button.row:active,
   font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1;
-  padding: 3px 6px;
-  border-radius: 6px;
   margin-left: 6px;
   vertical-align: 2px;
   background: var(--fill);
@@ -400,34 +388,18 @@ button.row:active,
 
 /* Nút */
 .btn {
-  min-height: 50px;
-  border-radius: 14px;
-  background: var(--tint);
-  color: var(--on-accent);
   font-size: 1.0625rem;
-  font-weight: 600;
   padding: 0 20px;
   width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: transform 160ms var(--spring), opacity 160ms;
 }
 .btn:active {
   transform: scale(0.97);
-  opacity: 0.85;
-}
-.btn.gray {
-  background: var(--fill);
-  color: var(--tint);
-}
-.btn.danger {
-  background: var(--red-tint);
-  color: var(--red-ink);
 }
 .btn.green {
-  background: var(--green);
   color: #fff;
 }
 .stack {
@@ -442,8 +414,6 @@ button.row:active,
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  background: var(--fill);
-  border-radius: 9px;
   padding: 2px;
 }
 .seg-thumb {
@@ -479,15 +449,8 @@ button.row:active,
 /* ═════════ Tab bar kính mờ ═════════ */
 .tabbar {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
   z-index: 10;
-  background: var(--tabbar);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-top: 0.5px solid var(--sep);
-  padding: 4px 0 calc(env(safe-area-inset-bottom) + 2px);
 }
 .tabbar-inner {
   display: flex;
@@ -496,18 +459,12 @@ button.row:active,
 }
 .tab {
   flex: 1;
-  min-height: 49px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  font-size: 0.625rem;
-  font-weight: 500;
   color: var(--label-2);
-}
-.tab[aria-current='page'] {
-  color: var(--tint);
 }
 
 /* ═════════ Hôm nay ═════════ */
@@ -515,7 +472,6 @@ button.row:active,
   margin: 4px 16px 20px;
   padding: 18px 18px 16px;
   background: var(--surface);
-  border-radius: 20px;
 }
 .hero-label {
   font-size: 0.9375rem;
@@ -542,9 +498,7 @@ button.row:active,
   margin: 4px 0 2px;
   font-family: var(--font-display);
   font-size: 3.5rem;
-  font-weight: 700;
   line-height: 1.05;
-  letter-spacing: -0.02em;
 }
 .hero-num .unit {
   font-size: 0.5em;
@@ -665,14 +619,12 @@ button.row:active,
   z-index: 5;
   margin: 0 0 16px;
   padding: calc(env(safe-area-inset-top) + 6px) 16px 10px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 .summary-card {
   background: var(--surface);
   border-radius: 16px;
-  padding: 12px 14px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px 8px;
@@ -682,8 +634,6 @@ button.row:active,
   color: var(--label-2);
 }
 .summary-card .v {
-  font-size: 1.0625rem;
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .summary-card .flow {
@@ -707,20 +657,9 @@ button.row:active,
   color: var(--gold);
   font-weight: 500;
 }
-.struck {
-  text-decoration: line-through;
-  color: var(--label-3);
-  margin-right: 6px;
-  font-weight: 400;
-}
-.adder {
-  margin: 0 16px 24px;
-}
 .field {
   width: 100%;
   min-height: 44px;
-  border: 0;
-  border-radius: 12px;
   padding: 11px 14px;
   font-size: 1.0625rem;
   background: var(--surface);
@@ -875,7 +814,6 @@ textarea.field {
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--sheet-bg);
-  border-radius: 24px 24px 0 0;
   padding: 6px 16px calc(env(safe-area-inset-bottom) + 20px);
   display: flex;
   flex-direction: column;
@@ -1050,7 +988,6 @@ textarea.field {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 66px);
   transform: translateX(-50%);
   z-index: 30;
   width: calc(100% - 32px);
@@ -1060,11 +997,9 @@ textarea.field {
   align-items: center;
   gap: 12px;
   padding: 0 6px 0 16px;
-  border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.14);
   font-size: 0.9375rem;
   animation: toast 360ms var(--spring);
 }
@@ -1300,8 +1235,6 @@ h1[tabindex='-1']:focus {
 }
 .summary-card .v {
   font-family: var(--font-display);
-  font-size: 1.25rem;
-  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .summary-card .flow {
@@ -1316,8 +1249,6 @@ h1[tabindex='-1']:focus {
   align-items: center;
   font-family: var(--font-display);
   font-size: 1.5rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
   color: var(--label);
 }
 .section-total {
@@ -1387,9 +1318,6 @@ h1[tabindex='-1']:focus {
   gap: 2px;
 }
 .folder-name {
-  font-size: 1.0625rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
   color: var(--label);
   overflow-wrap: anywhere;
 }
@@ -1435,7 +1363,6 @@ h1[tabindex='-1']:focus {
   font-weight: 550;
 }
 .group-add {
-  min-height: 52px;
   background: var(--fill);
 }
 .group-add .plus {
@@ -1450,23 +1377,6 @@ h1[tabindex='-1']:focus {
 .group-add .plus svg {
   width: 15px;
   height: 15px;
-}
-.inline-field {
-  width: 100%;
-  min-height: 44px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--label);
-  font: inherit;
-  font-size: 1rem; /* ≥16px: iOS không tự phóng to khi chạm */
-  padding: 0;
-}
-.inline-field:focus-visible {
-  box-shadow: none;
-}
-.inline-field::placeholder {
-  color: var(--label-3);
 }
 .add-folder {
   display: flex;
@@ -1498,11 +1408,17 @@ h1[tabindex='-1']:focus {
   padding: 2px;
 }
 .stepper button {
-  width: 34px;
-  height: 32px;
+  position: relative;
+  width: 44px;
+  height: 36px;
   border-radius: var(--pill-r);
   font-size: 1.25rem;
   color: var(--label);
+}
+.stepper button::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0; /* vùng chạm 44×44 */
 }
 .stepper button:active {
   background: var(--surface-solid);
@@ -1624,7 +1540,6 @@ h1[tabindex='-1']:focus {
 }
 
 /* ───── Kiểu chữ khối đậm (Saira Condensed) cho tiêu đề và số tiền ───── */
-.large-title,
 .section-h,
 .folder-name,
 .hero-num,

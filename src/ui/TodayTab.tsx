@@ -152,7 +152,7 @@ export function TodayTab(p: Props) {
           </button>
           <span aria-hidden="true">·</span>
           <span>
-            Giữ lại: <span class="num">{fmtK(floor)}</span>
+            Mức giữ lại: <span class="num">{fmtK(floor)}</span>
           </span>
         </div>
         <div class="hero-actions">

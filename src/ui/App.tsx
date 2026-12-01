@@ -259,7 +259,7 @@ export function App() {
       </nav>
 
       {toast && (!sheet || sheet.kind === 'student') && (
-        <div class={'toast' + (sheet ? ' in-sheet' : '')} role="status">
+        <div class={'toast' + (sheet ? ' in-sheet' : '')}>
           <span>{toast.text}</span>
           {toast.token !== undefined && (
             <button
@@ -273,6 +273,10 @@ export function App() {
           )}
         </div>
       )}
+      {/* Vùng thông báo luôn có sẵn trong DOM: VoiceOver chỉ đọc thay đổi của live region đã tồn tại từ trước. */}
+      <div class="sr-only" role="status" aria-live="polite">
+        {toast?.text ?? ''}
+      </div>
       {sheetEl}
     </div>
   );
