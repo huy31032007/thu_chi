@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { ddmm, isValidISO, longDate, monthOf, WEEKDAY_SHORT, weekday, type ISODate, type MonthId } from '../core/dates';
 import { entriesOfItem, MAX_ENTRY_AMOUNT } from '../core/entries';
 import { fmtK } from '../core/money';
@@ -277,22 +277,9 @@ export function IncomeRow({
   const hasEntries = (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
-  // Nút "Ghi từng buổi"/"Thu gọn" biến mất sau khi bấm: chuyển focus sang ô số tiền / nút mở lại
-  // để VoiceOver và bàn phím không rơi về đầu trang.
-  const box = useRef<HTMLDivElement>(null);
-  const focusAfter = useRef<string | null>(null);
-  useEffect(() => {
-    const sel = focusAfter.current;
-    focusAfter.current = null;
-    if (sel) box.current?.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
-  }, [open]);
-  const toggle = (v: boolean, sel: string) => {
-    focusAfter.current = sel;
-    onOpen(v);
-  };
   const subText = hasEntries ? entrySummary(it) : done ? `Đã nhận${sub ? ' · ' + sub : ''}` : sub;
   return (
-    <div class="income-item" ref={box}>
+    <div class="income-item">
       <div class="row-wrap item-row">
         {hasEntries ? (
           <button type="button" class="chk-btn" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Mở'} các buổi của ${it.label}`} onClick={() => onOpen(!open)}>
@@ -331,23 +318,9 @@ export function IncomeRow({
           <IconTrash />
         </button>
       </div>
-      {!hasEntries && !open && (
-        <div class="ent-more-row">
-          <button type="button" class="ent-open" aria-expanded={false} aria-controls={panelId} onClick={() => toggle(true, '.ent-amt-in')}>
-            Ghi từng buổi
-          </button>
-        </div>
-      )}
       {open && (
         <>
           <EntriesPanel s={s} it={it} month={month} t={t} id={panelId} onSheet={onSheet} />
-          {!hasEntries && (
-            <div class="ent-more-row">
-              <button type="button" class="ent-open" aria-expanded aria-controls={panelId} onClick={() => toggle(false, '.ent-open')}>
-                Thu gọn
-              </button>
-            </div>
-          )}
         </>
       )}
     </div>
