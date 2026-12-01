@@ -55,7 +55,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   // Theo buổi cho phép 0 buổi dự kiến: tiền chỉ xuất hiện khi bạn ghi buổi đã diễn ra.
   const sessionMode = section === 'expense' && bySession;
   const minQ = sessionMode ? 0 : 1;
-  const q = Math.max(minQ, Math.min(99, Number.isFinite(qty) ? Math.round(qty) : minQ));
+  const q = sessionMode ? 0 : Math.max(minQ, Math.min(99, Number.isFinite(qty) ? Math.round(qty) : minQ));
   const done = sessionsDoneMap(s.sessions, month)[item.id] ?? 0;
   // Khoản thu đã ghi buổi: tiền thật = Σ buổi, số tiền ở đây chỉ là dự kiến (dễ nhầm nếu không nói rõ).
   const ent = item.section === 'income' ? entryStats(entriesOfItem(s.entries, item.id, month)) : null;
@@ -136,9 +136,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <span>Số tiền mỗi lần</span>
             <input type="text" inputMode="decimal" placeholder="vd 130 hoặc 1tr6" value={unitText} onInput={(e) => setUnitText(e.currentTarget.value)} />
           </label>
+          {!sessionMode && (
           <div class="form-row">
-            <span>{sessionMode ? 'Số buổi dự kiến' : section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
-            <span class="stepper" role="group" aria-label={sessionMode ? 'Số buổi dự kiến' : 'Số lần'}>
+            <span>{section === 'income' ? 'Số lần nhận' : 'Số lần chi'}</span>
+            <span class="stepper" role="group" aria-label="Số lần">
               <button type="button" aria-label="Bớt 1" disabled={q <= minQ} onClick={() => setQty(q - 1)}>
                 −
               </button>
@@ -148,6 +149,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               </button>
             </span>
           </div>
+          )}
           {section === 'expense' && (
             <label class="form-row">
               <span>Tính theo buổi</span>
@@ -181,7 +183,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             Tháng này đã ghi {ent.count} buổi, tổng {fmtK(ent.total)}: tiền của khoản tính theo các buổi. Số ở trên là dự kiến, chỉ dùng khi chưa ghi buổi nào.
           </p>
         )}
-        <p class={'preview' + (!valid || err ? ' err' : ' gold')} aria-live="polite" style={{ marginTop: '-8px' }}>
+        <p class={'preview' + (!valid || err ? ' err' : ' gold')} aria-live="polite" style={{ marginTop: '-8px', display: sessionMode && valid && !err ? 'none' : undefined }}>
           {err ?? (valid && unit !== null ? `${q > 1 ? `${fmtK(unit)} × ${q} = ` : ''}${fmtK(unit * q)}` : !label.trim() ? 'Thiếu tên khoản' : 'Số tiền chưa đúng')}
         </p>
 

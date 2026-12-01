@@ -252,9 +252,6 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
           </span>
         </h2>
-        <h2 class="group-f" style={{ margin: '-4px 4px 8px' }}>
-          {section === 'income' ? 'Đã nhận' : 'Đã chi'} <NoteNum v={paidOf(s, month, section)} class="num" />k / <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
-        </h2>
         {gs.map((g) => {
           const xs = itemsOf(g);
           shownTotal += xs.length;
