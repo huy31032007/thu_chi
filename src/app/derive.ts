@@ -190,5 +190,7 @@ export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): 
     const parts = k.split(':');
     if (secOf.get(parts.slice(1, -1).join(':')) === section) sum += st.amount;
   }
+  // Buổi con đã nhận của khoản thu cũng là tiền đã nhận.
+  if (section === 'income') for (const e of s.entries) if (e.monthId === m && e.received) sum += e.amount;
   return sum;
 }

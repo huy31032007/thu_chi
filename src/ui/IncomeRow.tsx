@@ -309,7 +309,7 @@ export function IncomeRow({
             </span>
             {subText && <span class="s">{subText}</span>}
           </span>
-          <span class={'amt-cell' + (done ? ' got' : '')}>
+          <span class={'amt-cell' + (done || (hasEntries && (it.entryReceived ?? 0) >= (it.entryTotal ?? 0)) ? ' got' : '')}>
             <NoteNum v={it.amount} class="amt math" />
             <span class="unit">k</span>
           </span>
