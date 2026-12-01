@@ -882,6 +882,14 @@ export function setItemTags(m: MonthId, itemId: string, names: readonly string[]
   });
 }
 
+/** Tạo nhãn mới (không có tác dụng nếu đã tồn tại). Trả về id hoặc null nếu tên rỗng. */
+export function addTag(name: string): string | null {
+  const { ids } = withTags([], [name]);
+  if (!ids.length) return null;
+  commit('Đã tạo nhãn.', (st) => ({ ...st, tags: withTags(st.tags, [name]).tags }));
+  return ids[0];
+}
+
 /** Xoá một nhãn khỏi danh sách và khỏi mọi khoản đã gắn. */
 export function deleteTag(id: string) {
   commit('Đã xoá nhãn.', (st) => {

@@ -4,7 +4,9 @@ import { groupIdOf, isEduGroup } from './plan';
 import type { PlanGroup, PlanItem } from './types';
 
 export type SortMode = 'default' | 'amount-desc' | 'amount-asc' | 'name' | 'date';
-export type TagFilter = 'all' | 'edu' | 'session' | 'autopay' | 'guess' | 'usd';
+export type FixedFilter = 'all' | 'edu' | 'session' | 'autopay' | 'guess' | 'usd';
+/** Bộ lọc cố định hoặc nhãn người dùng (`tag:<id>`). */
+export type TagFilter = FixedFilter | `tag:${string}`;
 
 export interface PlanViewOptions {
   tag: TagFilter;
@@ -21,7 +23,7 @@ export const SORT_LABELS: Record<SortMode, string> = {
   date: 'Ngày trong tháng',
 };
 
-export const TAG_LABELS: Record<TagFilter, string> = {
+export const TAG_LABELS: Record<FixedFilter, string> = {
   all: 'Tất cả',
   edu: 'Giáo dục',
   session: 'Theo buổi',
@@ -49,7 +51,8 @@ export function dayKey(it: PlanItem): number {
 }
 
 export function matchesTag(it: PlanItem, groups: readonly PlanGroup[], tag: TagFilter): boolean {
-  switch (tag) {
+  if (tag.startsWith('tag:')) return !!it.tags?.includes(tag);
+  switch (tag as FixedFilter) {
     case 'all':
       return true;
     case 'edu': {
@@ -94,8 +97,8 @@ export function viewItems(items: readonly PlanItem[], groups: readonly PlanGroup
 }
 
 /** Số khoản khớp từng bộ lọc (để hiện trên nút lọc). Các bộ lọc khác nhau đếm độc lập. */
-export function tagCounts(items: readonly PlanItem[], groups: readonly PlanGroup[]): Record<TagFilter, number> {
-  const out = {} as Record<TagFilter, number>;
-  for (const t of Object.keys(TAG_LABELS) as TagFilter[]) out[t] = items.filter((it) => matchesTag(it, groups, t)).length;
+export function tagCounts(items: readonly PlanItem[], groups: readonly PlanGroup[], userTagIds: readonly string[] = []): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const t of [...(Object.keys(TAG_LABELS) as TagFilter[]), ...userTagIds] as TagFilter[]) out[t] = items.filter((it) => matchesTag(it, groups, t)).length;
   return out;
 }

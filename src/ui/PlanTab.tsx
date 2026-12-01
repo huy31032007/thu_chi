@@ -2,8 +2,9 @@ import { useRef, useState } from 'preact/hooks';
 import { addMonths, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
-import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
+import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type FixedFilter, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
+import { addTag, deleteTag } from '../app/state';
 import { effectiveItems, paidOf, summaryOf } from '../app/derive';
 import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
@@ -202,7 +203,9 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const setView = (f: PlanViewOptions | ((v: PlanViewOptions) => PlanViewOptions)) => setViewRaw((v) => (mem.view = typeof f === 'function' ? f(v) : f));
   const filtered = isFiltered(view);
   // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Đầu tư không bị lọc).
-  const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups);
+  const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups, s.tags.map((x) => x.id));
+  const [manageTags, setManageTags] = useState(false);
+  const [newTag, setNewTag] = useState('');
   let shownTotal = 0;
 
   const rem = items.find((i) => i.isRemainder);
@@ -421,7 +424,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             </label>
           </div>
           <div class="chips" role="group" aria-label="Lọc khoản">
-            {(Object.keys(TAG_LABELS) as TagFilter[])
+            {(Object.keys(TAG_LABELS) as FixedFilter[])
               .filter((k) => k === 'all' || counts[k] > 0 || view.tag === k)
               .map((k) => (
                 <button type="button" key={k} class="chip" aria-pressed={view.tag === k} onClick={() => setView((v) => ({ ...v, tag: k }))}>
@@ -429,6 +432,15 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                   <span class="chip-n num">{counts[k]}</span>
                 </button>
               ))}
+            {s.tags.map((tg) => (
+              <button type="button" key={tg.id} class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
+                #{tg.name}
+                <span class="chip-n num">{counts[tg.id] ?? 0}</span>
+              </button>
+            ))}
+            <button type="button" class="chip" onClick={() => setManageTags(true)}>
+              + Nhãn
+            </button>
           </div>
           {filtered && (
             <button type="button" class="text-btn" style={{ minHeight: '44px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
@@ -436,6 +448,39 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             </button>
           )}
         </div>
+      )}
+
+      {manageTags && (
+        <Sheet onClose={() => setManageTags(false)} labelledBy="tags-h">
+          <SheetTop id="tags-h" title="Nhãn" onClose={() => setManageTags(false)} />
+          <form
+            class="nhan-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (addTag(newTag)) setNewTag('');
+            }}
+          >
+            <input class="field" placeholder="Nhãn mới, vd ăn-uống" value={newTag} autocomplete="off" data-autofocus onInput={(e) => setNewTag(e.currentTarget.value)} />
+            <button class="btn" type="submit" style={{ width: 'auto', padding: '0 18px' }} disabled={!newTag.trim()}>
+              Tạo
+            </button>
+          </form>
+          <p class="group-f">Gắn nhãn cho khoản: chạm vào khoản → mục Nhãn. Chi nhanh: gõ thêm #nhãn.</p>
+          <div class="card">
+            {s.tags.length === 0 && <p class="hint" style={{ padding: '12px' }}>Chưa có nhãn nào.</p>}
+            {s.tags.map((tg) => (
+              <div class="row" key={tg.id}>
+                <span class="grow">
+                  <span class="t">#{tg.name}</span>
+                  <span class="s">{counts[tg.id] ?? 0} khoản trong tháng này</span>
+                </span>
+                <button class="row-del" aria-label={`Xoá nhãn ${tg.name}`} onClick={() => deleteTag(tg.id)}>
+                  <IconTrash />
+                </button>
+              </div>
+            ))}
+          </div>
+        </Sheet>
       )}
 
       {sectionBlock('income')}
