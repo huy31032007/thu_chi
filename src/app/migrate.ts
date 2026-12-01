@@ -9,9 +9,9 @@ import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
 import { foldMonthStatus } from '../core/entries';
-import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, PlanGroup, PlanItem, SessionLog, TransferOut, WalletTag } from '../core/types';
+import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export interface MonthData {
   id: MonthId;
@@ -67,6 +67,10 @@ export interface AppState {
   sessions: SessionLog[];
   /** Buổi con của các khoản thu (từ schema 6): ngày, số tiền, đã nhận hay chưa. */
   entries: ItemEntry[];
+  /** Nhãn người dùng tự đặt (từ schema 7). */
+  tags: Tag[];
+  /** Phân tích chi tiêu theo tháng (từ schema 7). */
+  analyses: MonthAnalysis[];
   settings: Settings;
 }
 
@@ -89,6 +93,8 @@ export function emptyState(): AppState {
     closedMonths: {},
     sessions: [],
     entries: [],
+    tags: [],
+    analyses: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -663,6 +669,8 @@ export function migrate(raw: unknown): AppState {
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
     sessions: objs<SessionLog>(r.sessions),
     entries: objs<ItemEntry>(r.entries),
+    tags: objs<Tag>(r.tags),
+    analyses: objs<MonthAnalysis>(r.analyses),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

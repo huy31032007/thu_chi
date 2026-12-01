@@ -55,6 +55,23 @@ export interface PlanItem {
   readonly entryCount?: number;
   readonly entryTotal?: number;
   readonly entryReceived?: number;
+  /** id các nhãn gắn cho khoản này (xem `Tag`). */
+  readonly tags?: readonly string[];
+}
+
+/** Nhãn người dùng tự đặt. id = "tag:" + tên bỏ dấu, nên hai máy cùng đặt một nhãn thì gộp. */
+export interface Tag {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Bản phân tích chi tiêu của một tháng (do Claude viết, người dùng dán vào). Mỗi tháng một bản: id = monthId. */
+export interface MonthAnalysis {
+  readonly id: MonthId;
+  readonly monthId: MonthId;
+  readonly text: string;
+  /** ISO timestamp lúc lưu. */
+  readonly at: string;
 }
 
 /**
@@ -104,6 +121,7 @@ export interface QuickExpense {
   /** id khoản phân bổ linh hoạt (Đi chơi, Người yêu…); không có = chi đột xuất. */
   readonly budgetItemId?: string;
   readonly wallet?: WalletTag;
+  readonly tags?: readonly string[];
 }
 
 /** Đối soát: số dư app chỉnh cho khớp số dư thật. */

@@ -6,8 +6,9 @@ import { exportBackup } from '../app/backup';
 import type { LinkPayload } from '../app/sync';
 import { sync, syncReady, takeLinkFromUrl } from '../app/syncRuntime';
 import { horizonOccurrences } from '../app/derive';
-import { deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
+import { autoSettleDue, deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
 import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, ReconcileSheet } from './ActionSheets';
+import { AnalysisSheet } from './AnalysisSheet';
 import { CalendarTab } from './CalendarTab';
 import { haptic, IconCal, IconPlan, IconToday } from './common';
 import { ItemSheet } from './ItemSheet';
@@ -29,6 +30,7 @@ type SheetState =
   | { kind: 'reconcile' }
   | { kind: 'deficit' }
   | { kind: 'close' }
+  | { kind: 'analysis'; month: MonthId }
   | { kind: 'addDay'; date: ISODate };
 
 interface Toast {
@@ -73,6 +75,16 @@ export function App() {
     };
   }, []);
 
+  // Khoản Auto-pay có ngày rõ ràng: đến ngày thì tự trừ + tính vào Chi (lúc mở app, đổi ngày, quay lại app).
+  useEffect(() => {
+    const run = () => {
+      if (isLoaded()) autoSettleDue(today());
+    };
+    run();
+    document.addEventListener('visibilitychange', run);
+    return () => document.removeEventListener('visibilitychange', run);
+  }, [t]);
+
   if (!isLoaded()) return null;
 
   const setTab = (x: Tab) => {
@@ -111,7 +123,9 @@ export function App() {
       case 'deficit':
         return <DeficitSheet s={s} t={t} onClose={close} />;
       case 'close':
-        return <CloseMonthSheet s={s} t={t} month={planMonth} onClose={close} />;
+        return <CloseMonthSheet s={s} t={t} month={planMonth} onClose={close} onAnalyze={(m) => setSheet({ kind: 'analysis', month: m })} />
+      case 'analysis':
+        return <AnalysisSheet s={s} t={t} month={sheet.month} onClose={close} onToast={(m) => showToast(m)} />;
       case 'addDay':
         return <AddDaySheet s={s} t={t} date={sheet.date} onClose={close} />;
       case 'inflow':
@@ -200,6 +214,7 @@ export function App() {
             }
           }}
           onAddOnDay={(date) => setSheet({ kind: 'addDay', date })}
+          onAnalysis={(m) => setSheet({ kind: 'analysis', month: m })}
         />
       )}
 

@@ -397,7 +397,7 @@ describe('migrate', () => {
 
     it('dọn khoá Đi dạy/quỹ; giữ trường lạ; schema 6', () => {
       const s = run() as unknown as Record<string, unknown>;
-      expect(s.schemaVersion).toBe(6);
+      expect(s.schemaVersion).toBe(SCHEMA_VERSION);
       for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) expect(s).not.toHaveProperty(k);
       expect(s.lastSeen).toBe('trường lạ');
       expect(s.settings).toEqual({ floor: 200000, bareUnit: 1000, aliases: {}, cutOrder: ['stocks', 'partner', 'fun'], lastBackupAt: '2026-11-30' });
@@ -540,7 +540,7 @@ describe('migrate', () => {
       sessions: [{ id: 'l1', itemId: 'a10', monthId: '2026-10', date: '2026-10-05', count: 2 }],
     };
     const s = migrate(raw);
-    expect(s.schemaVersion).toBe(6);
+    expect(s.schemaVersion).toBe(SCHEMA_VERSION);
     expect(s.balance).toBe(2_000_000);
     expect(s.months['2026-10'].items.map((i) => i.id)).toEqual(['ti:st:day them 1:160000:2026-10']);
     expect(s.months['2026-10'].items[0]).toMatchObject({ label: 'Dạy thêm 1', tracksEntries: true, groupId: 'thu-co-dinh' });

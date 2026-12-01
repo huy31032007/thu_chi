@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { safeAfterForecast, splitInflow, waitingText, type Occurrence } from '../core/cashflow';
-import { isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
+import { addMonths, isValidISO, monthOf, todayVN, type ISODate, type MonthId } from '../core/dates';
 import type { DeficitFix } from '../core/deficit';
 import { balanceEffect, makeQuickExpense, reconcileBalance } from '../core/ledger';
 import { evalExpr } from '../core/parser/expr';
@@ -8,6 +8,7 @@ import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
+import { extractTags, withTags } from '../core/tags';
 import { entryLedgerId, makeEntry, validateEntry } from '../core/entries';
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
 import type { LedgerEntry, PlanGroup, PlanItem, Section, WalletTag } from '../core/types';
@@ -690,7 +691,9 @@ export function toggleEntryReceived(id: string, t: ISODate): boolean {
  */
 export function toggleItemReceived(itemId: string, m: MonthId, t: ISODate): boolean {
   const it = findItem(m, itemId);
-  if (!it || it.section !== 'income' || it.entryCount) return false;
+  if (!it || (it.section !== 'income' && it.section !== 'expense') || it.entryCount) return false;
+  const sign = it.section === 'income' ? 1 : -1;
+  const noun = it.section === 'income' ? 'nhận' : 'chi';
   const occId = `${m}:${itemId}:0`;
   // Khoản về nhiều lần trong tháng (hằng tuần): "nhận cả tháng" = mọi lần phát sinh của tháng, mỗi lần đúng số tiền của nó.
   // Chỉ tích lần đầu với cả số tiền tháng thì các lần sau vẫn "chờ" ở Sắp tới/dự phóng, tích tiếp ở đó là cộng tiền hai lần.
@@ -699,26 +702,26 @@ export function toggleItemReceived(itemId: string, m: MonthId, t: ISODate): bool
   const parts = occs.length ? occs.map((o) => ({ id: o.id, amount: o.amount })) : [{ id: occId, amount: it.amount }];
   if (state.status[occId]) {
     const all = parts.some((x) => x.id === occId) ? parts : [...parts, { id: occId, amount: it.amount }];
-    commit(`Đã bỏ nhận ${it.label}.`, (st) => {
+    commit(`Đã bỏ ${noun} ${it.label}.`, (st) => {
       const status = { ...st.status };
       let balance = st.balance;
       for (const p of all) {
         const cur = st.status[p.id];
         if (!cur) continue;
-        balance -= cur.amount ?? p.amount;
+        balance -= sign * (cur.amount ?? p.amount);
         delete status[p.id];
       }
       return all.reduce((acc, p) => dropSplit(acc, p.id), { ...st, status, balance } as AppState);
     });
     return true;
   }
-  commit(`Đã nhận ${it.label}.`, (st) => {
+  commit(`Đã ${noun} ${it.label}.`, (st) => {
     const status = { ...st.status };
     let balance = st.balance;
     for (const p of parts) {
       if (status[p.id]) continue; // lần đã đánh dấu riêng ở Sắp tới: không cộng lại
       status[p.id] = { state: 'done', amount: p.amount, at: t };
-      balance += p.amount;
+      balance += sign * p.amount;
     }
     return { ...st, status, balance };
   });
@@ -763,12 +766,18 @@ export function addQuickExpense(
   t: ISODate,
   budgetItemId?: string,
   wallet?: WalletTag,
+  extraTags: readonly string[] = [],
 ): { ok: true } | { ok: false; message: string } {
-  const p = parseLine(text, parseOpts());
+  const { clean, names } = extractTags(text);
+  const p = parseLine(clean, parseOpts());
   if (!p.ok) return { ok: false, message: p.message };
   if (p.amount <= 0) return { ok: false, message: 'Số tiền chi phải lớn hơn 0' };
-  const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: text.trim(), budgetItemId, wallet });
-  commit(`Đã ghi chi ${p.label}.`, (st) => addEntry(st, e));
+  const all = [...new Set([...names, ...extraTags.map((x) => x)])];
+  commit(`Đã ghi chi ${p.label}.`, (st) => {
+    const { tags, ids } = withTags(st.tags, all);
+    const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids });
+    return { ...addEntry(st, e), tags };
+  });
   return { ok: true };
 }
 
@@ -859,3 +868,70 @@ export function replaceState(next: AppState) {
 export { newId };
 
 const effectiveItemsOf = (m: MonthId): PlanItem[] => effectiveItems(state, m);
+
+// ───────────── Nhãn, phân tích tháng, tự trừ khoản đến hạn ─────────────
+
+/** Gắn danh sách nhãn (theo tên) cho một khoản kế hoạch; nhãn mới được thêm vào danh sách chung. */
+export function setItemTags(m: MonthId, itemId: string, names: readonly string[]) {
+  commit(null, (st) => {
+    const { tags, ids } = withTags(st.tags, names);
+    const md = st.months[m];
+    if (!md) return st;
+    const items = md.items.map((i) => (i.id === itemId ? { ...i, tags: ids.length ? ids : undefined } : i));
+    return { ...st, tags, months: { ...st.months, [m]: { ...md, items } } };
+  });
+}
+
+/** Xoá một nhãn khỏi danh sách và khỏi mọi khoản đã gắn. */
+export function deleteTag(id: string) {
+  commit('Đã xoá nhãn.', (st) => {
+    const strip = <T extends { tags?: readonly string[] }>(x: T): T => (x.tags?.includes(id) ? { ...x, tags: x.tags.filter((t) => t !== id) } : x);
+    const months = Object.fromEntries(Object.entries(st.months).map(([k, md]) => [k, { ...md, items: md.items.map(strip) }]));
+    return { ...st, tags: st.tags.filter((t) => t.id !== id), months, ledger: st.ledger.map((e) => (e.kind === 'expense' ? strip(e) : e)) };
+  });
+}
+
+export function saveAnalysis(m: MonthId, text: string) {
+  const clean = text.trim().slice(0, 20000);
+  if (!clean) return;
+  commit('Đã lưu phân tích.', (st) => ({
+    ...st,
+    analyses: [...st.analyses.filter((a) => a.monthId !== m), { id: m, monthId: m, text: clean, at: new Date().toISOString() }],
+  }));
+}
+
+export function deleteAnalysis(m: MonthId) {
+  commit('Đã xoá phân tích.', (st) => ({ ...st, analyses: st.analyses.filter((a) => a.monthId !== m) }));
+}
+
+/**
+ * Khoản chi tự trừ (Thẻ tự trừ) có ngày rõ ràng — ngày đã xác nhận, không phải ngày ví dụ: đến ngày đó thì tự trừ tiền
+ * và tính vào Chi. Cùng id lần phát sinh + ngày dự kiến nên hai máy ra cùng kết quả khi đồng bộ.
+ * Chỉ xét từ 2 tháng trước tới tháng của `t`.
+ */
+export function autoSettleDue(t: ISODate): number {
+  const m0 = monthOf(t);
+  const months = [addMonths(m0, -2), addMonths(m0, -1), m0];
+  const due: Occurrence[] = [];
+  for (const m of months) {
+    if (!state.months[m]) continue;
+    const items = new Map(effectiveItemsOf(m).map((i) => [i.id, i]));
+    for (const o of monthOccurrences(state, m)) {
+      const it = items.get(o.itemId);
+      if (o.section !== 'expense' || !it?.autopay || it.dateIsGuess || it.dateRule.kind === 'none') continue;
+      if (o.expected <= t && !state.status[o.id]) due.push(o);
+    }
+  }
+  if (!due.length) return 0;
+  commit(null, (st) => {
+    const status = { ...st.status };
+    let balance = st.balance;
+    for (const o of due) {
+      if (status[o.id]) continue;
+      status[o.id] = { state: 'done', amount: o.amount, at: o.expected };
+      balance -= o.amount;
+    }
+    return { ...st, status, balance };
+  });
+  return due.length;
+}

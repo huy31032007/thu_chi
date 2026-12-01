@@ -5,7 +5,8 @@ import { composeSource, groupIdOf } from '../core/plan';
 import type { DateRule, PlanItem, Priority, Section, WalletTag } from '../core/types';
 import { entriesOfItem, entryStats } from '../core/entries';
 import { MAX_SESSIONS_PER_ITEM, sessionsDoneMap } from '../core/sessions';
-import { addSession, monthGroups, removeSession, today, updateItem, type AppState } from '../app/state';
+import { cleanTagName, tagIdOf } from '../core/tags';
+import { addSession, monthGroups, removeSession, setItemTags, today, updateItem, type AppState } from '../app/state';
 import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 interface Props {
@@ -37,6 +38,16 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const [account, setAccount] = useState(item.account ?? '');
   const [usd, setUsd] = useState(item.currency === 'USD');
   const [fx, setFx] = useState(item.fxBufferPct || (item.currency === 'USD' ? 3 : 0));
+  const [names, setNames] = useState<string[]>(() => (item.tags ?? []).map((id) => s.tags.find((t) => t.id === id)?.name ?? id.replace(/^tag:/, '')));
+  const [newTag, setNewTag] = useState('');
+  const known = [...s.tags.map((t) => t.name), ...names.filter((n) => !s.tags.some((t) => t.name === n))];
+  const hasName = (n: string) => names.some((x) => tagIdOf(x) === tagIdOf(n));
+  const toggleName = (n: string) => setNames((xs) => (hasName(n) ? xs.filter((x) => tagIdOf(x) !== tagIdOf(n)) : [...xs, n]));
+  const addNew = () => {
+    const n = cleanTagName(newTag);
+    if (n && !hasName(n)) setNames((xs) => [...xs, n]);
+    setNewTag('');
+  };
   const [confirmDel, setConfirmDel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -82,6 +93,9 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
     };
     const e2 = updateItem(month, item.id, patch, { parse: false });
     if (e2) return setErr(e2);
+    const pending = cleanTagName(newTag);
+    const finalNames = pending && !hasName(pending) ? [...names, pending] : names;
+    if (finalNames.length || item.tags?.length) setItemTags(month, item.id, finalNames);
     onClose();
   };
 
@@ -289,6 +303,40 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               <span>Tên thẻ/ví</span>
               <input type="text" placeholder="vd: Visa" value={account} onInput={(e) => setAccount(e.currentTarget.value)} />
             </label>
+          </div>
+        )}
+
+        {section !== 'allocation' && (
+          <div class="card">
+            <div class="form-row" style={{ display: 'block' }}>
+              <span>Nhãn</span>
+              <div class="chips" role="group" aria-label="Nhãn" style={{ marginTop: '8px' }}>
+                {known.map((n) => (
+                  <button type="button" class="chip" key={n} aria-pressed={hasName(n)} onClick={() => toggleName(n)}>
+                    #{n}
+                  </button>
+                ))}
+              </div>
+              <div class="nhan-add" style={{ marginTop: '8px' }}>
+                <input
+                  type="text"
+                  class="field"
+                  placeholder="Nhãn mới, vd ăn-uống"
+                  value={newTag}
+                  autocomplete="off"
+                  onInput={(e) => setNewTag(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addNew();
+                    }
+                  }}
+                />
+                <button type="button" class="btn gray" style={{ width: 'auto', padding: '0 16px' }} onClick={addNew}>
+                  Thêm
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

@@ -15,6 +15,7 @@ interface Props {
   onToggle: (o: Occurrence) => void;
   onEditItem: (monthId: MonthId, itemId: string) => void;
   onAddOnDay: (d: ISODate) => void;
+  onAnalysis: (m: MonthId) => void;
 }
 
 interface DayRow {
@@ -24,7 +25,7 @@ interface DayRow {
   late: boolean;
 }
 
-export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay }: Props) {
+export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay, onAnalysis }: Props) {
   const [mode, setMode] = useState<Mode>('safe');
   const month: MonthId = selected.slice(0, 7);
   const n = daysInMonth(month);
@@ -216,6 +217,26 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
           </div>
         )}
         {!selDay && selected < t && <p class="group-f">Ngày đã qua: chỉ hiện các khoản, không có số dư dự phóng.</p>}
+      </section>
+      <section class="group" aria-label="Phân tích các tháng">
+        <h2 class="group-h">Phân tích các tháng</h2>
+        <div class="card">
+          {[...s.analyses].sort((a, b) => b.monthId.localeCompare(a.monthId)).map((a) => (
+            <button class="row" key={a.id} onClick={() => onAnalysis(a.monthId)}>
+              <span class="grow">
+                <span class="t">Tháng {monthNum(a.monthId)}/{a.monthId.slice(0, 4)}</span>
+                <span class="s">{a.text.replace(/\s+/g, ' ').slice(0, 70)}…</span>
+              </span>
+              <span class="chev">
+                <IconChevron size={16} />
+              </span>
+            </button>
+          ))}
+          <button class="row" style={{ color: 'var(--tint)' }} onClick={() => onAnalysis(month)}>
+            <IconPlus />
+            <span class="grow">Phân tích tháng {monthNum(month)}</span>
+          </button>
+        </div>
       </section>
     </main>
   );

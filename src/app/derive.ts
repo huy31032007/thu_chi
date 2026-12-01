@@ -180,3 +180,15 @@ export function deficitReport(s: AppState, t: ISODate): DeficitReport {
     });
   });
 }
+
+/** Tổng tiền đã chi (section=expense) hoặc đã nhận (income) trong tháng, theo các dấu đã đánh dấu. */
+export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): number {
+  const secOf = new Map(effectiveItems(s, m).map((i) => [i.id, i.section]));
+  let sum = 0;
+  for (const [k, st] of Object.entries(s.status)) {
+    if (!k.startsWith(m + ':') || st?.state !== 'done' || typeof st.amount !== 'number') continue;
+    const parts = k.split(':');
+    if (secOf.get(parts.slice(1, -1).join(':')) === section) sum += st.amount;
+  }
+  return sum;
+}

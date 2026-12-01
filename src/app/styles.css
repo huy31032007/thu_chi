@@ -1879,3 +1879,10 @@ h1[tabindex='-1']:focus {
   font-family: var(--font);
   font-weight: 400;
 }
+
+.tag.nhan { background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--label); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
+.ent-toggle { flex: none; width: 36px; height: 44px; border: 0; background: none; color: var(--label-2); display: grid; place-items: center; }
+.ent-toggle:focus-visible { outline: 2px solid var(--tint); border-radius: 8px; }
+.analysis-text { white-space: pre-wrap; line-height: 1.55; font-size: 0.9375rem; }
+.nhan-add { display: flex; gap: 8px; }
+.nhan-add input { flex: 1; }

@@ -271,3 +271,32 @@ export function SheetTop({ id, title, onClose, lead }: { id: string; title: stri
     </div>
   );
 }
+
+/** Sao chép văn bản; trả true nếu thành công. Không được (iOS chặn) thì thử chia sẻ. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      await navigator.share?.({ text });
+      return !!navigator.share;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** Nhãn người dùng đặt, hiện cạnh tên khoản. */
+export function NhanChips({ ids, all }: { ids?: readonly string[]; all: readonly { id: string; name: string }[] }) {
+  if (!ids?.length) return null;
+  return (
+    <>
+      {ids.map((id) => (
+        <span class="tag nhan" key={id}>
+          #{all.find((t) => t.id === id)?.name ?? id.replace(/^tag:/, '')}
+        </span>
+      ))}
+    </>
+  );
+}

@@ -50,9 +50,9 @@ describe('initStore khi dữ liệu đã lưu không đọc được', () => {
     await st.initStore();
     expect(st.loadFailure()).toBeNull();
     const s = st.getState() as unknown as Record<string, unknown>;
-    expect([s.schemaVersion, s.balance]).toEqual([6, 7]);
+    expect([s.schemaVersion, s.balance]).toEqual([7, 7]);
     for (const k of ['bufferSaved', 'students', 'teachSessions', 'teachPayments']) expect(s).not.toHaveProperty(k);
-    expect(saved.at(-1)).toMatchObject({ key: undefined, value: { schemaVersion: 6 } });
+    expect(saved.at(-1)).toMatchObject({ key: undefined, value: { schemaVersion: 7 } });
   });
 
   it('dữ liệu bình thường: không có lỗi nạp', async () => {

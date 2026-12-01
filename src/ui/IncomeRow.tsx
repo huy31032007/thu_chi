@@ -314,6 +314,13 @@ export function IncomeRow({
             <span class="unit">k</span>
           </span>
         </button>
+        {!hasEntries && (
+          <button type="button" class="ent-toggle" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Ghi từng buổi cho'} ${it.label}`} onClick={() => onOpen(!open)}>
+            <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
+              <IconChevron size={18} />
+            </span>
+          </button>
+        )}
         <button type="button" class="row-del" aria-label={`Xoá ${it.label}`} onClick={onDelete}>
           <IconTrash />
         </button>

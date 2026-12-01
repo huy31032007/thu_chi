@@ -17,6 +17,7 @@ import {
   reconcile,
   type AppState,
 } from '../app/state';
+import { extractTags } from '../core/tags';
 import { IconChevron, Money, parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 const opts = (s: AppState) => ({ bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
@@ -38,7 +39,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const [budget, setBudget] = useState<string>('');
   const [touched, setTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const p = text.trim() ? parseLine(text, opts(s)) : null;
+  const p = text.trim() ? parseLine(extractTags(text).clean, opts(s)) : null;
 
   // Gợi ý ngân sách theo nhãn (vd "đi chơi bida 60" → Đi chơi), người dùng chọn tay thì thôi gợi ý.
   let suggested = '';
@@ -83,6 +84,24 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
             {err ?? (p ? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message) : '')}
           </p>
         </div>
+        {s.tags.length > 0 && (
+          <div class="chips" role="group" aria-label="Nhãn">
+            {s.tags.map((tg) => {
+              const on = text.split(/\s+/).includes('#' + tg.name);
+              return (
+                <button
+                  type="button"
+                  class="chip"
+                  key={tg.id}
+                  aria-pressed={on}
+                  onClick={() => setText((x) => (on ? x.split(/\s+/).filter((w) => w !== '#' + tg.name).join(' ') : `${x.trim()} #${tg.name}`.trim()))}
+                >
+                  #{tg.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div>
           <h2 class="group-h" style={{ padding: '0 4px' }}>
             Trừ vào
@@ -353,7 +372,7 @@ export function DeficitSheet({ s, t, onClose }: { s: AppState; t: ISODate; onClo
 
 // ───────────── Chốt tháng ─────────────
 
-export function CloseMonthSheet({ s, t, month, onClose }: { s: AppState; t: ISODate; month: MonthId; onClose: () => void }) {
+export function CloseMonthSheet({ s, t, month, onClose, onAnalyze }: { s: AppState; t: ISODate; month: MonthId; onClose: () => void; onAnalyze: (m: MonthId) => void }) {
   const c = monthClose(month, t);
   const closed = s.closedMonths[month];
   const row = (k: string, v: number, cls = '') => (
@@ -401,6 +420,12 @@ export function CloseMonthSheet({ s, t, month, onClose }: { s: AppState; t: ISOD
             Còn {c.pending.income} khoản thu và {c.pending.expense} khoản chi chưa đánh dấu.
           </p>
         )}
+      </section>
+      <section class="group">
+        <h2 class="group-h">Phân tích với Claude</h2>
+        <button class="btn gray" onClick={() => onAnalyze(month)}>
+          {s.analyses.some((a) => a.monthId === month) ? 'Xem / cập nhật phân tích tháng này' : 'Phân tích chi tiêu tháng này'}
+        </button>
       </section>
       {closed ? (
         <p>

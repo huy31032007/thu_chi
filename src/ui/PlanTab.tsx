@@ -4,9 +4,10 @@ import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { effectiveItems, summaryOf } from '../app/derive';
+import { effectiveItems, paidOf, summaryOf } from '../app/derive';
+import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NhanChips, NoteNum, Sheet, SheetTop } from './common';
 import { IncomeRow, EntrySheet, type EntrySheetState } from './IncomeRow';
 import { SessionControls, sessionSummary } from './SessionControls';
 
@@ -251,6 +252,9 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
           </span>
         </h2>
+        <h2 class="group-f" style={{ margin: '-4px 4px 8px' }}>
+          {section === 'income' ? 'Đã nhận' : 'Đã chi'} <NoteNum v={paidOf(s, month, section)} class="num" />k / <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
+        </h2>
         {gs.map((g) => {
           const xs = itemsOf(g);
           shownTotal += xs.length;
@@ -294,10 +298,31 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         onEdit={() => onEdit(it.id)}
                         onDelete={() => deleteItem(month, it)}
                         onSheet={setEntrySheet}
-                        tags={<Tags it={it} />}
+                        tags={
+                          <>
+                            <Tags it={it} />
+                            <NhanChips ids={it.tags} all={s.tags} />
+                          </>
+                        }
                       />
                     ) : (
-                      line(it, undefined, timesText(it, verb), true)
+                      <ExpenseRow
+                        key={it.id}
+                        s={s}
+                        it={it}
+                        month={month}
+                        t={t}
+                        sub={timesText(it, verb)}
+                        tags={
+                          <>
+                            <Tags it={it} />
+                            <NhanChips ids={it.tags} all={s.tags} />
+                          </>
+                        }
+                        extra={it.bySession ? <SessionControls item={it} month={month} t={t} /> : undefined}
+                        onEdit={() => onEdit(it.id)}
+                        onDelete={() => deleteItem(month, it)}
+                      />
                     ),
                   )}
                   {!filtered && <GroupAdder month={month} group={g} />}

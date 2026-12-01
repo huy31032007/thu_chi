@@ -35,6 +35,7 @@ export interface QuickExpenseInput {
   sourceText: string;
   budgetItemId?: string;
   wallet?: WalletTag;
+  tags?: readonly string[];
 }
 
 export function makeQuickExpense(i: QuickExpenseInput): QuickExpense {
@@ -49,6 +50,7 @@ export function makeQuickExpense(i: QuickExpenseInput): QuickExpense {
     sourceText: i.sourceText,
     budgetItemId: i.budgetItemId,
     wallet: i.wallet,
+    ...(i.tags?.length ? { tags: i.tags } : {}),
   };
 }
 
