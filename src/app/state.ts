@@ -774,7 +774,9 @@ export function addQuickExpense(
 
 export function deleteEntry(id: string) {
   const e = state.ledger.find((x) => x.id === id);
-  if (!e) return;
+  // Bút toán tiền vào của buổi con do buổi quản lý (bỏ tích / xoá buổi); xoá riêng thì buổi vẫn "đã nhận" mà tiền mất,
+  // rồi lần đồng bộ sau tự thêm lại → số dư nhảy.
+  if (!e || id.startsWith('ent:')) return;
   commit('Đã xoá khoản chi.', (st) => removeEntries(st, (x) => x.id === id));
 }
 

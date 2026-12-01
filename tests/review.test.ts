@@ -9,15 +9,18 @@ import {
   addItemEntry,
   applyRemoteState,
   copyFromMonth,
+  deleteEntry,
   deleteItem,
   getState,
   monthClose,
   toggleEntryReceived,
   toggleItemReceived,
   toggleOccurrence,
+  updateItem,
+  updateItemEntry,
 } from '../src/app/state';
 import { mergeStates, moneyFromOps } from '../src/app/sync';
-import { entryLedgerId, foldMonthStatus, MONTH_STATUS_NOTE, repairEntries } from '../src/core/entries';
+import { entriesOfItem, entryLedgerId, foldMonthStatus, MONTH_STATUS_NOTE, repairEntries } from '../src/core/entries';
 import { makePlanItem } from '../src/core/plan';
 import type { PlanItem } from '../src/core/types';
 
@@ -213,5 +216,67 @@ describe('đồng bộ: khoản cùng id ở hai tháng, đổi nhóm ở một 
     expect(moneyFromOps(remote).balance).toBe(10 * K);
     const m = mergeStates(base, local, remote);
     expect(m.balance).toBe(1_010 * K); // trước đây 990k: dấu tháng 11 bị tính theo nhóm "chi" của tháng 12
+  });
+});
+
+describe('góp ý của reviewer giao diện (phần logic)', () => {
+  const bao = income('bao', 'Dạy Bảo', 0, { tracksEntries: true });
+
+  it('buổi cùng ngày: buổi thêm sau đứng đầu (không theo id ngẫu nhiên) → "buổi gần nhất" đúng', () => {
+    applyRemoteState(start({ [M]: { id: M, items: [bao] } }));
+    addItemEntry('bao', M, T, '150');
+    addItemEntry('bao', M, T, '180');
+    addItemEntry('bao', M, T, '200');
+    const s = getState();
+    // Đặt id theo thứ tự ngược để chắc thứ tự không đến từ id.
+    const ids = ['zz', 'mm', 'aa'];
+    const xs = s.entries.map((e, i) => ({ ...e, id: ids[i] }));
+    expect(entriesOfItem(xs, 'bao', M).map((e) => e.amount)).toEqual([200 * K, 180 * K, 150 * K]);
+    expect(entriesOfItem(s.entries, 'bao', M)[0].amount).toBe(200 * K);
+  });
+
+  it('sửa ngày buổi sang tháng khác: buổi chuyển sang tháng của ngày mới; tiền đã nhận giữ ngày/tháng nhận', () => {
+    applyRemoteState(start({ [N]: { id: N, items: [bao] } })); // tháng 12 mượn kế hoạch tháng 11
+    addItemEntry('bao', M, T, '160', { received: true });
+    const id = getState().entries[0].id;
+    expect(updateItemEntry(id, { date: '2026-11-30' })).toEqual({ ok: true });
+    const s = getState();
+    expect(s.entries[0]).toMatchObject({ monthId: N, date: '2026-11-30', received: true });
+    expect(s.ledger).toEqual([expect.objectContaining({ id: entryLedgerId(id), date: T, monthId: M, amount: 160 * K })]);
+    expect(s.balance).toBe(1_160 * K);
+    expect([effectiveItems(s, N)[0].amount, effectiveItems(s, M)[0].amount]).toEqual([160 * K, 0]);
+    expect(repairEntries(s)).toBe(s);
+  });
+
+  it('dời buổi sang tháng mà khoản không có trong kế hoạch / đã nhận cả tháng → từ chối, kèm thông báo', () => {
+    applyRemoteState(start({ [N]: { id: N, items: [income('khac', 'Khác', 1)] }, [M]: { id: M, items: [bao] } }));
+    addItemEntry('bao', M, T, '160');
+    const id = getState().entries[0].id;
+    const r = updateItemEntry(id, { date: '2026-11-30' });
+    expect(r).toEqual({ ok: false, field: 'date', message: 'Khoản này không có trong kế hoạch tháng 11. Chọn ngày trong tháng 12.' });
+    applyRemoteState({ ...start({ [M]: { id: M, items: [bao] } }), entries: getState().entries, status: { '2027-01:bao:0': { state: 'done', amount: 5, at: '2027-01-02' } } });
+    expect(updateItemEntry(id, { date: '2027-01-03' })).toMatchObject({ ok: false, field: 'date' });
+    expect(getState().entries[0].monthId).toBe(M);
+  });
+
+  it('đổi khoản thu có buổi con / đã đánh dấu sang Chi → từ chối; đổi thư mục, đổi tên vẫn được', () => {
+    applyRemoteState(start({ [M]: { id: M, items: [bao, income('luong', 'Lương', 5_000 * K, { dateRule: { kind: 'day', day: 5 } })] } }));
+    addItemEntry('bao', M, T, '160', { received: true });
+    expect(updateItem(M, 'bao', { section: 'expense' })).toBe('Khoản này đang có buổi con. Xoá các buổi trước khi đổi sang nhóm khác.');
+    expect(effectiveItems(getState(), M)[0].section).toBe('income');
+    expect(updateItem(M, 'bao', { section: 'income', label: 'Dạy Bảo 2', groupId: 'khac' })).toBeNull();
+    toggleItemReceived('luong', M, T);
+    expect(updateItem(M, 'luong', { section: 'expense' })).toMatch(/đã đánh dấu/);
+    toggleItemReceived('luong', M, T);
+    expect(updateItem(M, 'luong', { section: 'expense' })).toBeNull();
+    expect(getState().balance).toBe(1_160 * K);
+  });
+
+  it('không xoá riêng bút toán tiền vào của buổi con (phải bỏ tích / xoá buổi)', () => {
+    applyRemoteState(start({ [M]: { id: M, items: [bao] } }));
+    addItemEntry('bao', M, T, '160', { received: true });
+    const before = getState();
+    deleteEntry(entryLedgerId(before.entries[0].id));
+    expect(getState()).toBe(before);
   });
 });
