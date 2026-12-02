@@ -1891,14 +1891,22 @@ h1[tabindex='-1']:focus {
 .nhan-chip button:focus-visible, .nhan-plus:focus-visible { outline: 2px solid var(--tint); }
 .nhan-plus { min-height: 32px; padding: 0 10px; border: 1px dashed var(--label-3); background: none; border-radius: 999px; font-size: 0.8125rem; color: var(--label-2); }
 
-.chip-group { display: inline-flex; align-items: center; gap: 2px; }
-/* Nút × nằm ngay trong luồng (không absolute): thân 24x24, vùng chạm không đè lên chip hay phần tử bên cạnh. */
-.chip-x, .nhan-chip button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--label-2); font-size: 1rem; line-height: 1; display: grid; place-items: center; }
-.chip-x:hover, .nhan-chip button:hover { background: color-mix(in srgb, var(--label) 10%, transparent); }
-.nhan-chip { padding-right: 3px; gap: 2px; }
+.chip-group { position: relative; display: inline-flex; flex: none; }
+/* × là huy hiệu nhỏ ở góc trên bên phải của nhãn. */
+.chip-x, .nhan-chip button { position: absolute; top: -6px; right: -4px; z-index: 1; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface-solid); color: var(--label-2); font-size: 0.75rem; line-height: 1; display: grid; place-items: center; }
 .chip-x:focus-visible, .nhan-chip button:focus-visible { outline: 2px solid var(--tint); }
+.nhan-chip { padding: 2px 12px 2px 10px; gap: 0; }
+.item-nhan { gap: 8px 10px; padding-top: 10px; }
+.filter-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font: inherit; font-size: 1rem; color: var(--label); }
+.filter-toggle.on { border-color: var(--accent-press); color: var(--gold); }
+.filter-now { font-size: 0.8125rem; color: var(--gold); max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-tools-row { justify-content: space-between; }
+.filter-panel { display: flex; flex-direction: column; gap: 8px; }
+.filter-search { min-height: 44px; }
+.chips-scroll { flex-wrap: nowrap; overflow-x: auto; padding: 10px 6px 6px; margin: 0 -6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chips-scroll::-webkit-scrollbar { display: none; }
+.chips-scroll > * { flex: none; }
 .quick-row + .item-nhan { padding-left: 16px; }
-.item-nhan { padding-top: 6px; }
 .cell-amt { font-size: 0.625rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cell-amt.neg { color: var(--red-ink); }
 .cell-amt.pos { color: var(--green-ink); }

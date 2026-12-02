@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { addMonths, ddmm, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
-import { fmtK } from '../core/money';
+import { fmtK, fold } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
@@ -29,7 +29,7 @@ interface Props {
  * Trạng thái xem của tab (thư mục thu gọn, khu buổi đang mở, lọc/sắp xếp) giữ trong phiên:
  * đổi sang Hôm nay/Lịch rồi quay lại không mất chỗ đang "chấm công". Không lưu vào dữ liệu.
  */
-const mem: { collapsed: Record<string, boolean>; open: Record<string, boolean>; view: PlanViewOptions } = { collapsed: {}, open: {}, view: DEFAULT_VIEW };
+const mem: { collapsed: Record<string, boolean>; open: Record<string, boolean>; view: PlanViewOptions; tools: boolean } = { collapsed: {}, open: {}, view: DEFAULT_VIEW, tools: false };
 
 type GroupEdit = { mode: 'new'; section: 'income' | 'expense' } | { mode: 'edit'; group: PlanGroup; count: number; last: boolean };
 
@@ -209,6 +209,9 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   for (const tg of s.tags) counts[tg.id] = (counts[tg.id] ?? 0) + s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month && e.tags?.includes(tg.id)).length;
   counts.all += s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month).length;
   const [manageTags, setManageTags] = useState(false);
+  const [toolsOpen, setToolsOpenRaw] = useState(mem.tools);
+  const setToolsOpen = (v: boolean) => setToolsOpenRaw((mem.tools = v));
+  const [tagQuery, setTagQuery] = useState('');
   const [tagSheet, setTagSheet] = useState<{ kind: 'item' | 'quick'; id: string } | null>(null);
   const [newTag, setNewTag] = useState('');
   let shownTotal = 0;
@@ -307,7 +310,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
           const qs = section === 'expense' ? quickOf(g) : [];
           shownTotal += xs.length + qs.length;
           if (filtered && xs.length + qs.length === 0) return null;
-          const open = filtered || !collapsed[g.id];
+          const open = filtered || collapsed[g.id] === false;
           const bodyId = `folder-${g.id}`;
           return (
             <section class={'folder' + (open ? ' open' : '')} key={g.id} aria-label={g.name}>
@@ -474,6 +477,13 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
       {items.length > 0 && (
         <div class="plan-tools">
           <div class="plan-tools-row">
+            <button type="button" class={'filter-toggle' + (filtered ? ' on' : '')} aria-expanded={toolsOpen} aria-controls="plan-filter-panel" onClick={() => setToolsOpen(!toolsOpen)}>
+              <span class={'folder-chev' + (toolsOpen ? ' open' : '')} aria-hidden="true">
+                <IconChevron size={16} />
+              </span>
+              Lọc
+              {filtered && <span class="filter-now">{view.tag.startsWith('tag:') ? (s.tags.find((x) => x.id === view.tag)?.name ?? '') : ''}</span>}
+            </button>
             <label class="plan-sort">
               <span class="sr-only">Sắp xếp</span>
               <select aria-label="Sắp xếp" value={view.sort} onChange={(e) => setView((v) => ({ ...v, sort: e.currentTarget.value as SortMode }))}>
@@ -485,38 +495,45 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               </select>
             </label>
           </div>
-          <div class="chips" role="group" aria-label="Lọc khoản">
-            <button type="button" class="chip" aria-pressed={view.tag === 'all'} onClick={() => setView((v) => ({ ...v, tag: 'all' }))}>
-              Tất cả
-              <span class="chip-n num">{counts.all}</span>
-            </button>
-            {s.tags.map((tg) => (
-              <span class="chip-group" key={tg.id}>
-                <button type="button" class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
-                  {tg.name}
-                  <span class="chip-n num">{counts[tg.id] ?? 0}</span>
+          {toolsOpen && (
+            <div id="plan-filter-panel" class="filter-panel">
+              <input class="field filter-search" type="search" placeholder="Tìm nhãn" aria-label="Tìm nhãn" autocomplete="off" value={tagQuery} onInput={(e) => setTagQuery(e.currentTarget.value)} />
+              <div class="chips chips-scroll" role="group" aria-label="Lọc khoản">
+                <button type="button" class="chip" aria-pressed={view.tag === 'all'} onClick={() => setView((v) => ({ ...v, tag: 'all' }))}>
+                  Tất cả
+                  <span class="chip-n num">{counts.all}</span>
                 </button>
-                <button
-                  type="button"
-                  class="chip-x"
-                  aria-label={`Xoá nhãn ${tg.name}`}
-                  onClick={() => {
-                    if (view.tag === tg.id) setView((v) => ({ ...v, tag: 'all' }));
-                    deleteTag(tg.id);
-                  }}
-                >
-                  ×
+                {s.tags
+                  .filter((tg) => !tagQuery.trim() || fold(tg.name).includes(fold(tagQuery.trim())))
+                  .map((tg) => (
+                    <span class="chip-group" key={tg.id}>
+                      <button type="button" class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
+                        {tg.name}
+                        <span class="chip-n num">{counts[tg.id] ?? 0}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="chip-x"
+                        aria-label={`Xoá nhãn ${tg.name}`}
+                        onClick={() => {
+                          if (view.tag === tg.id) setView((v) => ({ ...v, tag: 'all' }));
+                          deleteTag(tg.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                <button type="button" class="chip" onClick={() => setManageTags(true)}>
+                  + Nhãn
                 </button>
-              </span>
-            ))}
-            <button type="button" class="chip" onClick={() => setManageTags(true)}>
-              + Nhãn
-            </button>
-          </div>
-          {filtered && (
-            <button type="button" class="text-btn" style={{ minHeight: '44px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
-              Xoá bộ lọc
-            </button>
+              </div>
+              {filtered && (
+                <button type="button" class="text-btn" style={{ minHeight: '44px' }} onClick={() => setView({ ...DEFAULT_VIEW, sort: view.sort })}>
+                  Xoá bộ lọc
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
