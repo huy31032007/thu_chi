@@ -9,6 +9,7 @@ import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
 import { foldMonthStatus } from '../core/entries';
+import type { Budget } from '../core/budget';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
 export const SCHEMA_VERSION = 7;
@@ -75,6 +76,8 @@ export interface AppState {
   tags: Tag[];
   /** Phân tích chi tiêu theo tháng (từ schema 7). */
   analyses: MonthAnalysis[];
+  /** Hạn mức chi theo nhãn từng tháng ("đã chi" luôn tính lại, không lưu). */
+  budgets: Budget[];
   settings: Settings;
 }
 
@@ -99,6 +102,7 @@ export function emptyState(): AppState {
     entries: [],
     tags: [],
     analyses: [],
+    budgets: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -675,6 +679,7 @@ export function migrate(raw: unknown): AppState {
     entries: objs<ItemEntry>(r.entries),
     tags: objs<Tag>(r.tags).filter((t) => typeof t.id === 'string' && typeof t.name === 'string'),
     analyses: objs<MonthAnalysis>(r.analyses).filter((a) => typeof a.id === 'string' && typeof a.monthId === 'string' && typeof a.text === 'string'),
+    budgets: objs<Budget>(r.budgets).filter((b) => typeof b.id === 'string' && typeof b.tagId === 'string' && typeof b.month === 'string' && Number.isSafeInteger(b.limit) && b.limit >= 0),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

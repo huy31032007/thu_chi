@@ -34,6 +34,13 @@ export const IconCal = () => (
     <path d="M4 20.5h16" />
   </svg>
 );
+export const IconBudget = () => (
+  <svg {...base(26)}>
+    <rect x="3.5" y="6" width="17" height="13" rx="3" />
+    <path d="M3.5 10h17" />
+    <path d="M14.5 14.5h3" />
+  </svg>
+);
 export const IconGear = () => (
   <svg {...base(22)}>
     <circle cx="12" cy="12" r="3" />

@@ -9,8 +9,9 @@ import { horizonOccurrences } from '../app/derive';
 import { autoSettleDue, deleteItem, getState, isLoaded, onCommit, toggleOccurrence, today, undo, unreceiveExtra, useAppState } from '../app/state';
 import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, ReconcileSheet } from './ActionSheets';
 import { AnalysisSheet } from './AnalysisSheet';
+import { BudgetTab } from './BudgetTab';
 import { CalendarTab } from './CalendarTab';
-import { haptic, IconCal, IconPlan, IconToday } from './common';
+import { haptic, IconBudget, IconCal, IconPlan, IconToday } from './common';
 import { ItemSheet } from './ItemSheet';
 import { PasteSheet } from './PasteSheet';
 import { PlanTab } from './PlanTab';
@@ -18,7 +19,7 @@ import { SettingsSheet } from './SettingsSheet';
 import { SplitSheet } from './SplitSheet';
 import { TodayTab } from './TodayTab';
 
-type Tab = 'today' | 'plan' | 'cal';
+type Tab = 'today' | 'plan' | 'budget' | 'cal';
 type SheetState =
   | null
   | { kind: 'settings'; link?: LinkPayload | null }
@@ -38,7 +39,7 @@ interface Toast {
   token?: number;
 }
 
-const TAB_HASH: Record<Tab, string> = { today: '#hom-nay', plan: '#ke-hoach', cal: '#lich' };
+const TAB_HASH: Record<Tab, string> = { today: '#hom-nay', plan: '#ke-hoach', budget: '#ngan-sach', cal: '#lich' };
 const tabFromHash = (): Tab => (Object.entries(TAB_HASH).find(([, h]) => h === location.hash)?.[0] as Tab) ?? 'today';
 
 export function App() {
@@ -201,6 +202,7 @@ export function App() {
           onClose={() => setSheet({ kind: 'close' })}
         />
       )}
+      {tab === 'budget' && <BudgetTab s={s} t={t} month={planMonth} onMonth={setPlanMonth} />}
       {tab === 'cal' && (
         <CalendarTab
           s={s}
@@ -226,6 +228,7 @@ export function App() {
             [
               ['today', 'Hôm nay', IconToday],
               ['plan', 'Kế hoạch', IconPlan],
+              ['budget', 'Ngân sách', IconBudget],
               ['cal', 'Lịch', IconCal],
             ] as const
           ).map(([k, label, Icon]) => (

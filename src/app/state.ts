@@ -8,6 +8,7 @@ import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
+import { budgetId, type Budget } from '../core/budget';
 import { extractTags, tagIdOf, withTags } from '../core/tags';
 import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
@@ -1035,4 +1036,21 @@ export function autoSettleDue(t: ISODate): number {
     return n ? { ...st, status, balance } : st;
   });
   return n;
+}
+
+// ───────────── Ngân sách theo nhãn ─────────────
+
+/** Đặt (hoặc sửa) hạn mức cho nhãn trong tháng m. Chỉ ghi bản của tháng m; tháng trước giữ nguyên. */
+export function setBudget(m: MonthId, tagId: string, limit: number, isRecurring = true): string | null {
+  if (!Number.isSafeInteger(limit) || limit <= 0) return 'Hạn mức phải lớn hơn 0';
+  if (!state.tags.some((t) => t.id === tagId)) return 'Nhãn không còn tồn tại';
+  const b: Budget = { id: budgetId(m, tagId), tagId, month: m, limit, isRecurring };
+  commit('Đã lưu ngân sách.', (st) => ({ ...st, budgets: [...st.budgets.filter((x) => x.id !== b.id), b] }));
+  return null;
+}
+
+/** Xoá ngân sách của nhãn từ tháng m: ghi mốc "đã xoá" để dừng kế thừa. Không đụng nhãn hay giao dịch. */
+export function deleteBudget(m: MonthId, tagId: string) {
+  const b: Budget = { id: budgetId(m, tagId), tagId, month: m, limit: 0, isRecurring: false, removed: true };
+  commit('Đã xoá ngân sách.', (st) => ({ ...st, budgets: [...st.budgets.filter((x) => x.id !== b.id), b] }));
 }

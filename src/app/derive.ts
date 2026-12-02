@@ -22,6 +22,9 @@ import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
 import { applyEntries } from '../core/entries';
 import { applySessions, sessionsDoneMap } from '../core/sessions';
 import type { PlanItem } from '../core/types';
+import type { SpendTxn } from '../core/budget';
+import { EDU_TAG_ID, matchesTag } from '../core/planView';
+import { groupsOrDefault } from '../core/plan';
 import type { AppState } from './migrate';
 
 const cache = new WeakMap<AppState, Map<string, unknown>>();
@@ -201,4 +204,29 @@ export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): 
   // Chi nhanh cũng là tiền đã chi.
   if (section === 'expense') for (const e of s.ledger) if (e.kind === 'expense' && e.monthId === m) sum += e.amount;
   return sum;
+}
+
+/**
+ * Mọi lần tiền chi thật trong tháng m: khoản chi kế hoạch đã trả (theo paidOfItem) + chi nhanh.
+ * Tổng của danh sách này = paidOf(s, m, 'expense'), nên Ngân sách khớp với Kế hoạch / Hôm nay / Lịch.
+ * Nhãn "Giáo dục" còn tự gồm khoản giáo dục sẵn có (thư mục Giáo dục, khoản theo buổi), như bộ lọc ở Kế hoạch.
+ */
+export function monthExpenseTxns(s: AppState, m: MonthId): SpendTxn[] {
+  return memo(s, `txn:${m}`, () => {
+    const groups = groupsOrDefault(s.months[m]?.groups);
+    const out: SpendTxn[] = [];
+    for (const it of effectiveItems(s, m)) {
+      if (it.section !== 'expense') continue;
+      const amount = paidOfItem(s, m, it.id);
+      if (amount <= 0) continue;
+      const tags = [...(it.tags ?? [])];
+      if (!tags.includes(EDU_TAG_ID) && matchesTag(it, groups, 'edu')) tags.push(EDU_TAG_ID);
+      out.push({ id: `plan:${it.id}`, label: it.label, amount, source: 'plan', tags });
+    }
+    for (const e of s.ledger) {
+      if (e.kind !== 'expense' || e.monthId !== m) continue;
+      out.push({ id: e.id, label: e.label, amount: e.amount, date: e.date, source: 'quick', tags: [...(e.tags ?? [])] });
+    }
+    return out;
+  });
 }
