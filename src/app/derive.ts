@@ -56,7 +56,7 @@ export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
     }
     // Khoản chi theo buổi (đi học): tiền tự nhảy lên theo số buổi đã ghi trong tháng.
     // Khoản thu có buổi con: tiền = tổng các buổi con của tháng.
-    return applyEntries(applySessions(base, sessionsDoneMap(s.sessions, m)), s.entries, m);
+    return applyEntries(applySessions(base, sessionsDoneMap(s.sessions, m), sessionsDoneMap(s.sessions, addMonths(m, -1))), s.entries, m);
   });
 }
 

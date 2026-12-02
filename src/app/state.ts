@@ -937,7 +937,7 @@ export function setItemTags(m: MonthId, itemId: string, names: readonly string[]
       if (i.id !== itemId) return i;
       const next = { ...i, tags: ids.length ? ids : undefined };
       if (!doConvert) return next;
-      if (i.section === 'expense' && !i.bySession) return { ...next, bySession: true, quantity: 0, amount: 0 };
+      if (i.section === 'expense' && !i.bySession) return { ...next, bySession: true, quantity: 0, amount: 0, payNextMonth: true };
       if (i.section === 'income' && !i.tracksEntries) return { ...next, tracksEntries: true };
       return next;
     });

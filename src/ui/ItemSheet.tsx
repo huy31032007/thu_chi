@@ -27,6 +27,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const [unitText, setUnitText] = useState(toInput(intQty ? item.unitAmount : item.amount));
   const [qty, setQty] = useState(intQty ? item.quantity : 1);
   const [bySession, setBySession] = useState(!!item.bySession);
+  const [nextMonth, setNextMonth] = useState(item.payNextMonth !== false);
   const [section, setSection] = useState<Section>(item.section);
   const [groupId, setGroupId] = useState(groupIdOf(item, groups) ?? '');
   const [kind, setKind] = useState<DateKind>(item.dateRule.kind);
@@ -75,6 +76,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
       quantity: q,
       amount: unit * q,
       bySession: section === 'expense' && bySession,
+      payNextMonth: section === 'expense' && bySession ? nextMonth : undefined,
       sourceText: composeSource(label.trim(), unit, q),
       groupId: section === 'allocation' ? undefined : gid,
       section,
@@ -160,6 +162,12 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <label class="form-row">
               <span>Tính theo buổi</span>
               <input type="checkbox" class="switch" checked={bySession} onChange={(e) => setBySession(e.currentTarget.checked)} />
+            </label>
+          )}
+          {section === 'expense' && bySession && (
+            <label class="form-row">
+              <span>Nộp vào tháng sau (học trước, trả sau)</span>
+              <input type="checkbox" class="switch" checked={nextMonth} onChange={(e) => setNextMonth(e.currentTarget.checked)} />
             </label>
           )}
           {section === 'expense' && bySession && item.bySession && (

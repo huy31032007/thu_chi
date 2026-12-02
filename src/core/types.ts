@@ -49,6 +49,13 @@ export interface PlanItem {
   readonly bySession?: boolean;
   /** CHỈ để hiển thị: số buổi thực tế trong tháng (suy ra từ sổ buổi, không lưu). */
   readonly sessionsDone?: number;
+  /**
+   * Khoản chi theo buổi "học trước, trả sau": buổi học tháng này nộp vào tháng sau. Tiền của khoản trong tháng m
+   * = đơn giá × số buổi tháng m−1 (phải nộp bây giờ). Không đặt = tắt (cách cũ: học tháng nào nộp tháng đó).
+   */
+  readonly payNextMonth?: boolean;
+  /** CHỈ để hiển thị: số buổi của tháng trước (khoản nộp sau). */
+  readonly sessionsPrev?: number;
   /** Khoản thu ghi theo từng buổi con (dạy kèm...): hiện nút "+ buổi" nhanh ở Hôm nay; copy sang tháng sau. */
   readonly tracksEntries?: boolean;
   /** CHỈ để hiển thị (suy ra từ `entries`, không lưu): số buổi con, tổng tiền, tổng đã nhận trong tháng. */

@@ -17,6 +17,9 @@ export function sessionsDoneMap(logs: readonly SessionLog[], monthId: MonthId): 
   return out;
 }
 
+/** Khoản chi theo buổi nộp vào tháng sau ("học trước, trả sau"). Bật trong màn Sửa khoản (bật sẵn khi mở). */
+export const paysNextMonth = (it: Pick<PlanItem, 'bySession' | 'section' | 'payNextMonth'>) => !!it.bySession && it.section === 'expense' && it.payNextMonth === true;
+
 /** Số buổi dự kiến của khoản theo buổi (số nguyên ≥ 0). */
 export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
   return Number.isFinite(it.quantity) && it.quantity > 0 ? Math.round(it.quantity) : 0;
@@ -26,11 +29,19 @@ export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
  * Áp số buổi thực tế vào kế hoạch: khoản theo buổi có tiền = đơn giá × max(dự kiến, thực tế),
  * và mang `sessionsDone` để hiển thị. Khoản khác giữ nguyên tham chiếu; không có gì đổi thì trả lại đúng mảng cũ.
  */
-export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>): PlanItem[] {
+export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>, prevDone: Readonly<Record<string, number>> = {}): PlanItem[] {
   let changed = false;
   const out = items.map((it) => {
     if (!it.bySession) return it;
     const d = done[it.id] ?? 0;
+    if (paysNextMonth(it)) {
+      // Học trước, trả sau: tháng này phải nộp đúng số buổi đã học tháng trước; buổi tháng này để tháng sau nộp.
+      const p = prevDone[it.id] ?? 0;
+      const amount = it.unitAmount * p;
+      if (it.sessionsDone === d && it.sessionsPrev === p && it.amount === amount) return it;
+      changed = true;
+      return { ...it, amount, sessionsDone: d, sessionsPrev: p };
+    }
     const planned = plannedSessions(it);
     const amount = it.unitAmount * Math.max(planned, d);
     if (it.sessionsDone === d && it.amount === amount) return it;
