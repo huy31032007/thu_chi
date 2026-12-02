@@ -88,7 +88,7 @@ export function TodayTab(p: Props) {
   // Chênh lệch so với hôm qua: tăng chi = cần để ý (màu đất nung), giảm = tốt (xanh).
   const delta = spentToday - spentYesterday;
   const deltaText =
-    spentYesterday === 0 ? (spentToday === 0 ? 'Chưa tiêu gì' : 'Hôm qua chưa tiêu') : delta === 0 ? 'Bằng hôm qua' : `${delta > 0 ? '+' : '−'}${Math.round((Math.abs(delta) / spentYesterday) * 100)}%`;
+    delta === 0 ? 'Bằng hôm qua' : `${delta > 0 ? '+' : '−'}${Math.round((Math.abs(delta) / spentYesterday) * 100)}%`;
   const guessCount = items.filter((i) => i.dateIsGuess).length;
 
   const until = addDays(t, 7);
@@ -120,10 +120,12 @@ export function TodayTab(p: Props) {
           <CountUp v={spentToday} />
           <span class="unit">k</span>
         </p>
-        <div class="glass-change">
-          <span class={'glass-delta' + (spentYesterday > 0 && delta > 0 ? ' up' : '')}>{deltaText}</span>
-          {spentYesterday > 0 && <span>so với hôm qua ({fmtK(spentYesterday)})</span>}
-        </div>
+        {spentYesterday > 0 && (
+          <div class="glass-change">
+            <span class={'glass-delta' + (delta > 0 ? ' up' : '')}>{deltaText}</span>
+            <span>so với hôm qua ({fmtK(spentYesterday)})</span>
+          </div>
+        )}
         <div class="glass-streams" aria-label="Tháng này">
           <button type="button" onClick={p.onReconcile} aria-label={`Số dư hiện tại ${speakVnd(s.balance)}. Đối soát`}>
             <span>Số dư</span>
