@@ -4,6 +4,7 @@ import { groupIdOf, isEduGroup } from './plan';
 import type { PlanGroup, PlanItem } from './types';
 
 export type SortMode = 'default' | 'amount-desc' | 'amount-asc' | 'name' | 'date';
+export const EDU_TAG_ID = 'tag:giao-duc';
 export type FixedFilter = 'all' | 'edu' | 'session' | 'autopay' | 'guess' | 'usd';
 /** Bộ lọc cố định hoặc nhãn người dùng (`tag:<id>`). */
 export type TagFilter = FixedFilter | `tag:${string}`;
@@ -51,7 +52,11 @@ export function dayKey(it: PlanItem): number {
 }
 
 export function matchesTag(it: PlanItem, groups: readonly PlanGroup[], tag: TagFilter): boolean {
-  if (tag.startsWith('tag:')) return !!it.tags?.includes(tag);
+  if (tag.startsWith('tag:')) {
+    if (it.tags?.includes(tag)) return true;
+    // Nhãn "Giáo dục" mặc định cũng gồm các khoản giáo dục sẵn có (thư mục Giáo dục, khoản theo buổi).
+    return tag === EDU_TAG_ID && matchesTag(it, groups, 'edu');
+  }
   switch (tag as FixedFilter) {
     case 'all':
       return true;

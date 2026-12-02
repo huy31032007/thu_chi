@@ -25,7 +25,7 @@ export function ItemTagsSheet({ s, month, item, onClose }: { s: AppState; month:
       <div class="chips" role="group" aria-label="Nhãn">
         {s.tags.map((t) => (
           <button type="button" class="chip" key={t.id} aria-pressed={has(t.name)} onClick={() => toggle(t.name)}>
-            #{t.name}
+            {t.name}
           </button>
         ))}
         {s.tags.length === 0 && <p class="hint">Chưa có nhãn. Tạo nhãn đầu tiên ở ô bên dưới.</p>}

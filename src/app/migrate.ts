@@ -46,6 +46,8 @@ export interface Settings {
   /** Mức giữ lại (đồng). */
   floor: number;
   bareUnit: number;
+  /** Đã tạo sẵn nhãn "Giáo dục" (một lần; xoá rồi thì không tạo lại). */
+  eduSeeded?: boolean;
   aliases: Aliases;
   cutOrder: CutKey[];
   /** Thời điểm sao lưu gần nhất (ISO timestamp). */

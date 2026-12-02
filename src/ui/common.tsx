@@ -294,7 +294,7 @@ export function NhanChips({ ids, all }: { ids?: readonly string[]; all: readonly
     <>
       {ids.map((id) => (
         <span class="tag nhan" key={id}>
-          #{all.find((t) => t.id === id)?.name ?? id.replace(/^tag:/, '')}
+          {all.find((t) => t.id === id)?.name ?? id.replace(/^tag:/, '')}
         </span>
       ))}
     </>

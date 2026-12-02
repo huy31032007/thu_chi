@@ -315,7 +315,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               <div class="chips" role="group" aria-label="Nhãn" style={{ marginTop: '8px' }}>
                 {known.map((n) => (
                   <button type="button" class="chip" key={n} aria-pressed={hasName(n)} onClick={() => toggleName(n)}>
-                    #{n}
+                    {n}
                   </button>
                 ))}
               </div>

@@ -96,7 +96,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
                   aria-pressed={on}
                   onClick={() => setText((x) => (on ? x.split(/\s+/).filter((w) => w !== '#' + tg.name).join(' ') : `${x.trim()} #${tg.name}`.trim()))}
                 >
-                  #{tg.name}
+                  {tg.name}
                 </button>
               );
             })}

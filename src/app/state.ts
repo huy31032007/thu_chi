@@ -113,6 +113,16 @@ export async function initStore(): Promise<void> {
   const raw = await loadRaw();
   try {
     state = migrate(raw);
+    // Nhãn mặc định từng bị đặt tên "Giáo-dục" → đổi thành "Giáo dục" (cùng id nên không mất dữ liệu).
+    if (state.tags.some((x) => x.id === 'tag:giao-duc' && x.name !== 'Giáo dục')) {
+      state = { ...state, tags: state.tags.map((x) => (x.id === 'tag:giao-duc' ? { ...x, name: 'Giáo dục' } : x)) };
+      void saveRaw(state);
+    }
+    if (!state.settings.eduSeeded) {
+      const seeded = { ...state, tags: withTags(state.tags, ['Giáo dục']).tags, settings: { ...state.settings, eduSeeded: true } };
+      state = seeded;
+      void saveRaw(state);
+    }
     if (raw && (raw as { schemaVersion?: number }).schemaVersion !== state.schemaVersion) void saveRaw(state);
   } catch (e) {
     // Không đọc được: giữ nguyên bản gốc ở khoá riêng TRƯỚC khi lần lưu tiếp theo ghi đè dữ liệu trống lên.
@@ -880,7 +890,16 @@ export function setItemTags(m: MonthId, itemId: string, names: readonly string[]
     const { tags, ids } = withTags(st.tags, names);
     const md = st.months[m];
     if (!md) return st;
-    const items = md.items.map((i) => (i.id === itemId ? { ...i, tags: ids.length ? ids : undefined } : i));
+    // Gắn nhãn "Giáo dục" thì khoản có tính năng giáo dục: khoản chi tính theo buổi (+1 mỗi buổi), khoản thu ghi từng buổi.
+    const edu = ids.includes('tag:giao-duc');
+    const items = md.items.map((i) => {
+      if (i.id !== itemId) return i;
+      const next = { ...i, tags: ids.length ? ids : undefined };
+      if (!edu) return next;
+      if (i.section === 'expense' && !i.bySession) return { ...next, bySession: true, quantity: 0, amount: 0 };
+      if (i.section === 'income' && !i.tracksEntries) return { ...next, tracksEntries: true };
+      return next;
+    });
     return { ...st, tags, months: { ...st.months, [m]: { ...md, items } } };
   });
 }

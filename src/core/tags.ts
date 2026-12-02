@@ -11,17 +11,18 @@ const fold = (s: string) =>
     .replace(/Đ/g, 'D')
     .toLowerCase();
 
-/** Tên nhãn gọn: bỏ # đầu, khoảng trắng → "-", tối đa 24 ký tự. Rỗng nếu không còn gì. */
+/** Tên nhãn gọn: bỏ # đầu, giữ dấu cách đơn, tối đa 24 ký tự. Rỗng nếu không còn gì. */
 export function cleanTagName(raw: string): string {
   return raw
     .trim()
     .replace(/^#+/, '')
-    .replace(/\s+/g, '-')
-    .replace(/[^\p{L}\p{N}_-]/gu, '')
+    .replace(/[^\p{L}\p{N}_\s-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
     .slice(0, 24);
 }
 
-export const tagIdOf = (name: string): string => 'tag:' + fold(cleanTagName(name));
+export const tagIdOf = (name: string): string => 'tag:' + fold(cleanTagName(name)).replace(/\s+/g, '-');
 
 export function makeTag(raw: string): Tag | null {
   const name = cleanTagName(raw);

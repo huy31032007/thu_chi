@@ -252,7 +252,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
     <div class="item-nhan">
       {(it.tags ?? []).map((id) => (
         <span class="nhan-chip" key={id}>
-          #{nameOf(id)}
+          {nameOf(id)}
           <button
             type="button"
             aria-label={`Gỡ nhãn ${nameOf(id)} khỏi ${it.label}`}
@@ -449,17 +449,24 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               Tất cả
               <span class="chip-n num">{counts.all}</span>
             </button>
-            {(counts.edu > 0 || view.tag === 'edu') && (
-              <button type="button" class="chip" aria-pressed={view.tag === 'edu'} onClick={() => setView((v) => ({ ...v, tag: 'edu' }))}>
-                Giáo dục
-                <span class="chip-n num">{counts.edu}</span>
-              </button>
-            )}
             {s.tags.map((tg) => (
-              <button type="button" key={tg.id} class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
-                #{tg.name}
-                <span class="chip-n num">{counts[tg.id] ?? 0}</span>
-              </button>
+              <span class="chip-group" key={tg.id}>
+                <button type="button" class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
+                  {tg.name}
+                  <span class="chip-n num">{counts[tg.id] ?? 0}</span>
+                </button>
+                <button
+                  type="button"
+                  class="chip-x"
+                  aria-label={`Xoá nhãn ${tg.name}`}
+                  onClick={() => {
+                    if (view.tag === tg.id) setView((v) => ({ ...v, tag: 'all' }));
+                    deleteTag(tg.id);
+                  }}
+                >
+                  ×
+                </button>
+              </span>
             ))}
             <button type="button" class="chip" onClick={() => setManageTags(true)}>
               + Nhãn
@@ -494,7 +501,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             {s.tags.map((tg) => (
               <div class="row" key={tg.id}>
                 <span class="grow">
-                  <span class="t">#{tg.name}</span>
+                  <span class="t">{tg.name}</span>
                   <span class="s">{counts[tg.id] ?? 0} khoản trong tháng này</span>
                 </span>
                 <button class="row-del" aria-label={`Xoá nhãn ${tg.name}`} onClick={() => deleteTag(tg.id)}>
