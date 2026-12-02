@@ -1672,7 +1672,7 @@ h1[tabindex='-1']:focus {
 }
 /* Sheet cục bộ (Thêm/Sửa buổi) mở trong tab: toast Hoàn tác không được đè lên ô nhập / nút Lưu.
    Vẫn đọc qua vùng aria-live; đóng sheet là toast hiện lại nếu còn hạn. */
-.app:has(.scrim) .toast {
+body:has(.scrim) .toast {
   display: none;
 }
 /* Máy hẹp (iPhone SE 1, 320px): bỏ năm ở tiêu đề tháng để thanh trên không tràn ngang. */
@@ -2166,3 +2166,10 @@ html { overflow-x: clip; }
   .summary-card.glass-panel { max-width: none; }
 }
 .outside-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: 0.8125rem; }
+.pay-history { padding: 0 16px 8px 62px; }
+.pay-history-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: 0.8125rem; color: var(--label-2); }
+.pay-history ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.875rem; animation: dd-in 0.2s ease-out both; }
+.pay-history li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.pay-history li .l2 { width: 3rem; }
+.pay-history .grow { flex: 1; }
+.pay-sum .row { min-height: 44px; }

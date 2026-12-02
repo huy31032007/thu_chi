@@ -11,7 +11,8 @@ import { closeMonth as computeClose } from '../core/rollover';
 import { budgetId, type Budget } from '../core/budget';
 import { extractTags, tagIdOf, withTags } from '../core/tags';
 import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
-import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
+import { makeSession, MAX_SESSIONS_PER_ITEM, paysNextMonth, remapSessions, removeLatestSession, sessionsDoneMap, unpaidSessions } from '../core/sessions';
+import { matchesTag } from '../core/planView';
 import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, Tag, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, NewerSchemaError, type AppState, type Settings, type SplitSnapshot } from './migrate';
@@ -406,6 +407,17 @@ export function addSession(itemId: string, label: string, m: MonthId, t: ISODate
 
 /** Bỏ 1 buổi gần nhất của khoản trong tháng. */
 export function removeSession(itemId: string, label: string, m: MonthId): boolean {
+  const it = findItem(m, itemId);
+  if (it && paysNextMonth(it)) {
+    // Học trước, trả sau: bỏ buổi CHƯA NỘP gần nhất (buổi đã nộp thì giữ nguyên trong lịch sử).
+    const last = unpaidSessions(state.sessions, state.ledger, itemId).pop();
+    if (!last) return false;
+    commit(`Đã bỏ 1 buổi ${label}.`, (st) => ({
+      ...st,
+      sessions: last.count > 1 ? st.sessions.map((l) => (l.id === last.id ? { ...l, count: l.count - 1 } : l)) : st.sessions.filter((l) => l.id !== last.id),
+    }));
+    return true;
+  }
   if (!(sessionsDoneMap(state.sessions, m)[itemId] > 0)) return false;
   commit(`Đã bỏ 1 buổi ${label}.`, (st) => ({ ...st, sessions: removeLatestSession(st.sessions, itemId, m) }));
   return true;
@@ -422,7 +434,8 @@ export function copyFromMonth(from: MonthId, to: MonthId) {
       .filter((k) => k < to && state.months[k].items.length)
       .sort()
       .pop() === from;
-  const items = borrowing ? src.map((it) => ({ ...it })) : copyPlan(src);
+  // Khoản học phí "nộp sau" giữ nguyên id: các buổi chưa nộp (đếm qua mọi tháng) vẫn thuộc đúng khoản ở tháng mới.
+  const items = borrowing ? src.map((it) => ({ ...it })) : copyPlan(src).map((x, i) => (paysNextMonth(src[i]) ? { ...x, id: src[i].id } : x));
   // Tháng `to` chưa có kế hoạch riêng thì đang mượn kế hoạch tháng trước: buổi đã ghi (Hôm nay → +1)
   // mang id khoản cũ → chuyển sang id khoản mới, không thì số buổi và tiền "biến mất".
   const idMap: Record<string, string> = {};
@@ -1053,4 +1066,47 @@ export function setBudget(m: MonthId, tagId: string, limit: number, isRecurring 
 export function deleteBudget(m: MonthId, tagId: string) {
   const b: Budget = { id: budgetId(m, tagId), tagId, month: m, limit: 0, isRecurring: false, removed: true };
   commit('Đã xoá ngân sách.', (st) => ({ ...st, budgets: [...st.budgets.filter((x) => x.id !== b.id), b] }));
+}
+
+/**
+ * Nộp học phí của khoản theo buổi "nộp sau": ghi một khoản chi (ngày t) gồm mọi buổi chưa nộp → số buổi về 0.
+ * Khoản chi này nằm trong lịch sử nộp của khoản, Sổ thu chi, Chi đã trả và Ngân sách (theo nhãn của khoản).
+ */
+export function payTuition(itemId: string, m: MonthId, t: ISODate, upTo?: number): { ok: true; amount: number; count: number } | { ok: false; message: string } {
+  const it = findItem(m, itemId);
+  if (!it || !paysNextMonth(it)) return { ok: false, message: 'Không tìm thấy khoản học phí' };
+  // Nộp các buổi cũ trước; `upTo` = số buổi muốn nộp lần này (mặc định tất cả).
+  const all = [...unpaidSessions(state.sessions, state.ledger, itemId)].sort((a, b) => a.date.localeCompare(b.date));
+  const logs: typeof all = [];
+  let count = 0;
+  for (const l of all) {
+    if (upTo !== undefined && count + l.count > upTo) break;
+    logs.push(l);
+    count += l.count;
+  }
+  const amount = it.unitAmount * count;
+  if (count <= 0 || amount <= 0) return { ok: false, message: 'Chưa có buổi nào cần nộp' };
+  const groups = monthGroups(state, m);
+  const tags = [...(it.tags ?? [])];
+  if (!tags.includes(EDU_TAG) && state.tags.some((x) => x.id === EDU_TAG) && matchesTag(it, groups, 'edu')) tags.push(EDU_TAG);
+  const e: QuickExpense = {
+    kind: 'expense',
+    id: newId(),
+    date: t,
+    monthId: monthOf(t),
+    amount,
+    label: `Học phí ${it.label} (${count} buổi)`,
+    sourceText: `Học phí ${it.label}`,
+    ...(tags.length ? { tags } : {}),
+    ...(it.groupId ? { groupId: it.groupId } : {}),
+    paysItemId: itemId,
+    sessionIds: logs.map((l) => l.id),
+  };
+  commit(`Đã nộp học phí ${it.label}: ${count} buổi.`, (st) => addEntry(st, e));
+  return { ok: true, amount, count };
+}
+
+/** Các lần nộp học phí của một khoản, mới nhất trước. */
+export function tuitionPayments(s: AppState, itemId: string): QuickExpense[] {
+  return s.ledger.filter((e): e is QuickExpense => e.kind === 'expense' && e.paysItemId === itemId).sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -32,7 +32,7 @@ export function buildJournal(i: JournalInput): JournalRow[] {
     if (!e.date.startsWith(i.month)) continue;
     switch (e.kind) {
       case 'expense':
-        rows.push({ id: e.id, date: e.date, label: e.label, thu: 0, chi: e.amount, note: 'chi nhanh' });
+        rows.push({ id: e.id, date: e.date, label: e.label, thu: 0, chi: e.amount, note: e.paysItemId ? 'nộp học phí' : 'chi nhanh' });
         break;
       case 'income':
         rows.push({ id: e.id, date: e.date, label: e.label, thu: e.amount, chi: 0 });

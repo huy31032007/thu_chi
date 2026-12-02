@@ -1,7 +1,7 @@
 // Buổi dạy / buổi học: ghi một buổi thì tiền của khoản theo buổi tự tăng lên. Hàm thuần.
 
 import type { ISODate, MonthId } from './dates';
-import type { PlanItem, SessionLog } from './types';
+import type { LedgerEntry, PlanItem, SessionLog } from './types';
 
 export const MAX_SESSIONS_PER_ITEM = 200;
 
@@ -29,26 +29,39 @@ export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
  * Áp số buổi thực tế vào kế hoạch: khoản theo buổi có tiền = đơn giá × max(dự kiến, thực tế),
  * và mang `sessionsDone` để hiển thị. Khoản khác giữ nguyên tham chiếu; không có gì đổi thì trả lại đúng mảng cũ.
  */
-export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>, prevDone: Readonly<Record<string, number>> = {}): PlanItem[] {
+export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>, unpaid: Readonly<Record<string, number>> = {}): PlanItem[] {
   let changed = false;
   const out = items.map((it) => {
     if (!it.bySession) return it;
-    const d = done[it.id] ?? 0;
-    if (paysNextMonth(it)) {
-      // Học trước, trả sau: tháng này phải nộp đúng số buổi đã học tháng trước; buổi tháng này để tháng sau nộp.
-      const p = prevDone[it.id] ?? 0;
-      const amount = it.unitAmount * p;
-      if (it.sessionsDone === d && it.sessionsPrev === p && it.amount === amount) return it;
-      changed = true;
-      return { ...it, amount, sessionsDone: d, sessionsPrev: p };
-    }
-    const planned = plannedSessions(it);
-    const amount = it.unitAmount * Math.max(planned, d);
+    // Học trước, trả sau: đếm các buổi chưa nộp (mọi tháng); nộp xong số này về 0.
+    const d = paysNextMonth(it) ? (unpaid[it.id] ?? 0) : (done[it.id] ?? 0);
+    const amount = paysNextMonth(it) ? it.unitAmount * d : it.unitAmount * Math.max(plannedSessions(it), d);
     if (it.sessionsDone === d && it.amount === amount) return it;
     changed = true;
     return { ...it, amount, sessionsDone: d };
   });
   return changed ? out : items;
+}
+
+/** id các buổi đã được trả trong các lần nộp học phí (khoản chi nhanh có `sessionIds`). */
+export function paidSessionIds(ledger: readonly LedgerEntry[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of ledger) if (e.kind === 'expense' && e.sessionIds) for (const id of e.sessionIds) out.add(id);
+  return out;
+}
+
+/** Các buổi chưa nộp của một khoản (mọi tháng), cũ trước mới sau. */
+export function unpaidSessions(logs: readonly SessionLog[], ledger: readonly LedgerEntry[], itemId: string): SessionLog[] {
+  const paid = paidSessionIds(ledger);
+  return logs.filter((l) => l.itemId === itemId && !paid.has(l.id));
+}
+
+/** Số buổi chưa nộp theo từng khoản. */
+export function unpaidSessionsMap(logs: readonly SessionLog[], ledger: readonly LedgerEntry[]): Record<string, number> {
+  const paid = paidSessionIds(ledger);
+  const out: Record<string, number> = {};
+  for (const l of logs) if (!paid.has(l.id)) out[l.itemId] = (out[l.itemId] ?? 0) + l.count;
+  return out;
 }
 
 /** Tiền của các buổi đã diễn ra (đơn giá × số buổi thực tế). */

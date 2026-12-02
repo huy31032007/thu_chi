@@ -41,10 +41,7 @@ export function SessionControls({ item, month, t }: { item: PlanItem; month: Mon
 /** "Đã 2/4 buổi · 160k/buổi · kiếm 320k" */
 export function sessionSummary(item: PlanItem, income: boolean): string {
   const done = item.sessionsDone ?? 0;
-  if (paysNextMonth(item)) {
-    const prev = item.sessionsPrev ?? 0;
-    return `Nộp cho tháng trước: ${prev} buổi = ${fmtK(item.unitAmount * prev)} · Tháng này ${done} buổi (${fmtK(item.unitAmount * done)}, nộp tháng sau)`;
-  }
+  if (paysNextMonth(item)) return `${done} buổi chưa nộp · ${fmtK(item.unitAmount)}/buổi`;
   // fmtK: giữ phần lẻ (45,5k) thay vì làm tròn mất tiền khi hiển thị.
   return `${done} buổi · ${fmtK(item.unitAmount)}/buổi · ${income ? 'kiếm' : 'chi'} ${fmtK(item.unitAmount * done)}`;
 }

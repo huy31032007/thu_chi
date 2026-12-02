@@ -368,7 +368,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                       />
                     ),
                   )}
-                  {qs.map((e) => (
+                  {qs.filter((e) => !e.paysItemId).map((e) => (
                     <div key={e.id}>
                     <div class="row-wrap item-row quick-row">
                       <div class="row">

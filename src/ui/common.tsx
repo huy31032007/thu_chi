@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmtK, speakVnd, toK } from '../core/money';
 import { evalExpr } from '../core/parser/expr';
@@ -235,7 +236,8 @@ export function Sheet({ onClose, labelledBy, children }: { onClose: () => void; 
     if (ref.current) ref.current.style.transform = y ? `translateY(${y}px)` : '';
   };
 
-  return (
+  // Vẽ ngoài cùng trang (portal): phần tử cha có transform/animation (thư mục đang trượt mở) không giữ được lớp phủ cố định.
+  return createPortal(
     <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
         class="sheet"
@@ -264,7 +266,8 @@ export function Sheet({ onClose, labelledBy, children }: { onClose: () => void; 
         <div class="grabber" aria-hidden="true" />
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

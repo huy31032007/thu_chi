@@ -50,8 +50,8 @@ export interface PlanItem {
   /** CHỈ để hiển thị: số buổi thực tế trong tháng (suy ra từ sổ buổi, không lưu). */
   readonly sessionsDone?: number;
   /**
-   * Khoản chi theo buổi "học trước, trả sau": buổi học tháng này nộp vào tháng sau. Tiền của khoản trong tháng m
-   * = đơn giá × số buổi tháng m−1 (phải nộp bây giờ). Không đặt = tắt (cách cũ: học tháng nào nộp tháng đó).
+   * Khoản chi theo buổi "học trước, trả sau": đếm các buổi CHƯA NỘP (mọi tháng); tiền = đơn giá × số buổi đó.
+   * Nộp (xác nhận) ghi một khoản chi kèm danh sách buổi được trả → số buổi về 0. Không đặt = tắt (học tháng nào nộp tháng đó).
    */
   readonly payNextMonth?: boolean;
   /** CHỈ để hiển thị: số buổi của tháng trước (khoản nộp sau). */
@@ -133,6 +133,9 @@ export interface QuickExpense {
   readonly tags?: readonly string[];
   /** Thư mục chi (vd "Học", "Cố định") mà khoản chi nhanh này tính vào. */
   readonly groupId?: string;
+  /** Lần nộp học phí của khoản theo buổi "nộp sau": id khoản và các buổi (SessionLog.id) được trả. */
+  readonly paysItemId?: string;
+  readonly sessionIds?: readonly string[];
 }
 
 /** Đối soát: số dư app chỉnh cho khớp số dư thật. */
