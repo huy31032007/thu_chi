@@ -192,5 +192,7 @@ export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): 
   }
   // Buổi con đã nhận của khoản thu cũng là tiền đã nhận.
   if (section === 'income') for (const e of s.entries) if (e.monthId === m && e.received) sum += e.amount;
+  // Chi nhanh cũng là tiền đã chi.
+  if (section === 'expense') for (const e of s.ledger) if (e.kind === 'expense' && e.monthId === m) sum += e.amount;
   return sum;
 }

@@ -54,6 +54,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const chosen = touched ? budget : suggested;
   const env = envs.find((e) => e.itemId === chosen);
   const folders = monthGroups(s, d.slice(0, 7)).filter((g) => g.section === 'expense');
+  const folderSel = folder || (folders.find((g) => g.id === 'chi-them') ?? folders[0])?.id || '';
   const addNewTag = () => {
     const n = cleanTagName(newTag);
     if (n && !text.split(/\s+/).includes('#' + n.replace(/\s+/g, '-'))) setText((x) => `${x.trim()} #${n.replace(/\s+/g, '-')}`.trim());
@@ -63,7 +64,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], folder || undefined);
+    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], folderSel || undefined);
     if (!r.ok) return setErr(r.message);
     onClose();
   };
@@ -152,11 +153,8 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
               Tính vào mục chi
             </h2>
             <div class="chips" role="group" aria-label="Tính vào mục chi">
-              <button type="button" class="chip" aria-pressed={folder === ''} onClick={() => setFolder('')}>
-                Không chọn
-              </button>
               {folders.map((g) => (
-                <button type="button" class="chip" key={g.id} aria-pressed={folder === g.id} onClick={() => setFolder(g.id)}>
+                <button type="button" class="chip" key={g.id} aria-pressed={folderSel === g.id} onClick={() => setFolder(g.id)}>
                   {g.name}
                 </button>
               ))}

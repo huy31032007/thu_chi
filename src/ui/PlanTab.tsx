@@ -1,11 +1,13 @@
 import { useRef, useState } from 'preact/hooks';
-import { addMonths, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
+import { addMonths, ddmm, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { addTag, deleteTag, setItemTags } from '../app/state';
+import { addTag, deleteEntry, deleteTag, setItemTags } from '../app/state';
 import { ItemTagsSheet } from './ItemTagsSheet';
+import { GROUP_EXPENSE_EXTRA } from '../core/plan';
+import type { QuickExpense } from '../core/types';
 import { effectiveItems, paidOf, summaryOf } from '../app/derive';
 import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
@@ -193,7 +195,6 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const prev = addMonths(month, -1);
   const prevItems = s.months[prev]?.items ?? [];
   const sum = summaryOf(s, month);
-  const left = paidOf(s, month, 'income') - paidOf(s, month, 'expense');
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [collapsed, setCollapsedRaw] = useState(mem.collapsed);
   const [openEntries, setOpenRaw] = useState(mem.open);
@@ -205,6 +206,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const filtered = isFiltered(view);
   // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Đầu tư không bị lọc).
   const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups, s.tags.map((x) => x.id));
+  for (const tg of s.tags) counts[tg.id] = (counts[tg.id] ?? 0) + s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month && e.tags?.includes(tg.id)).length;
+  counts.all += s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month).length;
   const [manageTags, setManageTags] = useState(false);
   const [tagSheet, setTagSheet] = useState<string | null>(null);
   const [newTag, setNewTag] = useState('');
@@ -247,8 +250,16 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
     );
   };
 
-  /** Chi nhanh đã tính vào thư mục chi này trong tháng. */
-  const folderExtra = (g: PlanGroup) => s.ledger.reduce((a, e) => (e.kind === 'expense' && e.groupId === g.id && e.monthId === month ? a + e.amount : a), 0);
+  /** Các khoản chi nhanh của tháng; chưa chọn mục (hoặc mục đã xoá) thì xếp vào "Các khoản chi tiêu thêm" / mục chi đầu tiên. */
+  const expGroups = groups.filter((g) => g.section === 'expense');
+  const fallbackGroup = (expGroups.find((g) => g.id === GROUP_EXPENSE_EXTRA) ?? expGroups[0])?.id;
+  const monthQuick = s.ledger.filter((e): e is QuickExpense => e.kind === 'expense' && e.monthId === month);
+  const quickOf = (g: PlanGroup): QuickExpense[] =>
+    monthQuick
+      .filter((e) => (expGroups.some((x) => x.id === e.groupId) ? e.groupId === g.id : g.id === fallbackGroup))
+      .filter((e) => view.tag === 'all' || (view.tag.startsWith('tag:') && !!e.tags?.includes(view.tag)));
+  const quickSum = (qs: QuickExpense[]) => qs.reduce((a, e) => a + e.amount, 0);
+  const allQuickSum = quickSum(monthQuick);
   const nameOf = (id: string) => s.tags.find((x) => x.id === id)?.name ?? id.replace(/^tag:/, '');
   const nhanLine = (it: PlanItem) => (
     <div class="item-nhan">
@@ -297,13 +308,14 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             <span>{section === 'income' ? 'Khoản thu' : 'Khoản chi'}</span>
           </button>
           <span class={'section-total ' + section}>
-            <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
+            <NoteNum v={section === 'income' ? sum.income : sum.expense + allQuickSum} class="num" />k
           </span>
         </h2>
         {!secClosed && gs.map((g) => {
           const xs = itemsOf(g);
-          shownTotal += xs.length;
-          if (filtered && xs.length === 0) return null;
+          const qs = section === 'expense' ? quickOf(g) : [];
+          shownTotal += xs.length + qs.length;
+          if (filtered && xs.length + qs.length === 0) return null;
           const open = filtered || !collapsed[g.id];
           const bodyId = `folder-${g.id}`;
           return (
@@ -316,7 +328,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                   <span class="folder-body">
                     <span class="folder-name">{g.name}</span>
                     <span class="folder-meta">
-                      {filtered ? `${xs.length}/${allOf(g)}` : xs.length} khoản · <NoteNum v={total(xs)} class="math" />k{folderExtra(g) > 0 && <> · chi thêm <NoteNum v={folderExtra(g)} class="math" />k</>}
+                      {filtered ? `${xs.length + qs.length}/${allOf(g) + qs.length}` : xs.length + qs.length} khoản · <NoteNum v={total(xs) + quickSum(qs)} class="math" />k
                     </span>
                   </span>
                   <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
@@ -362,6 +374,31 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                       />
                     ),
                   )}
+                  {qs.map((e) => (
+                    <div class="row-wrap item-row quick-row" key={e.id}>
+                      <div class="row">
+                        <span class="grow">
+                          <span class="t">
+                            {e.label}
+                            <span class="tag">chi nhanh</span>
+                            {(e.tags ?? []).map((id) => (
+                              <span class="tag nhan" key={id}>
+                                {nameOf(id)}
+                              </span>
+                            ))}
+                          </span>
+                          <span class="s">{ddmm(e.date)}</span>
+                        </span>
+                        <span class="amt-cell">
+                          <NoteNum v={e.amount} class="amt math" />
+                          <span class="unit">k</span>
+                        </span>
+                      </div>
+                      <button class="row-del" aria-label={`Xoá ${e.label} ${fmtK(e.amount)}`} onClick={() => deleteEntry(e.id)}>
+                        <IconTrash />
+                      </button>
+                    </div>
+                  ))}
                   {!filtered && <GroupAdder month={month} group={g} />}
                 </div>
               )}
@@ -416,8 +453,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               <div class="k">kế hoạch {fmtK(sum.expense)}</div>
             </div>
             <div>
-              <div class="k">Còn lại</div>
-              <div class={'v ' + (left < 0 ? 'red' : 'gold')}>{fmtK(left)}</div>
+              <div class="k">Tài sản</div>
+              <div class={'v ' + (s.balance < 0 ? 'red' : 'gold')}>{fmtK(s.balance)}</div>
             </div>
             <div class="flow">
               {rem ? (
