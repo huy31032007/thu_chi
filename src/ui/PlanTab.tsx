@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { addMonths, ddmm, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK, fold } from '../core/money';
 import { groupIdOf } from '../core/plan';
-import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
+import { DEFAULT_VIEW, isFiltered, tagCounts, viewItems, type PlanViewOptions, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
 import { addTag, deleteEntry, deleteTag, setItemTags, setQuickTags } from '../app/state';
 import { ItemTagsSheet } from './ItemTagsSheet';
@@ -484,16 +484,6 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               Lọc
               {filtered && <span class="filter-now">{view.tag.startsWith('tag:') ? (s.tags.find((x) => x.id === view.tag)?.name ?? '') : ''}</span>}
             </button>
-            <label class="plan-sort">
-              <span class="sr-only">Sắp xếp</span>
-              <select aria-label="Sắp xếp" value={view.sort} onChange={(e) => setView((v) => ({ ...v, sort: e.currentTarget.value as SortMode }))}>
-                {(Object.keys(SORT_LABELS) as SortMode[]).map((k) => (
-                  <option key={k} value={k}>
-                    {SORT_LABELS[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
           {toolsOpen && (
             <div id="plan-filter-panel" class="filter-panel">
