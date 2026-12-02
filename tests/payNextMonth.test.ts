@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applySessions, paysNextMonth, unpaidSessionsMap } from '../src/core/sessions';
+import { applySessions, foldTuitionStatus, paysNextMonth, unpaidSessionsMap } from '../src/core/sessions';
 import { buildJournal } from '../src/core/journal';
-import { emptyState } from '../src/app/migrate';
+import { emptyState, migrate } from '../src/app/migrate';
 import { effectiveItems, monthExpenseTxns, paidOf } from '../src/app/derive';
 import { addSession, applyRemoteState, copyFromMonth, deleteEntry, getState, payTuition, removeSession, tuitionPayments } from '../src/app/state';
 import type { PlanItem } from '../src/core/types';
@@ -16,11 +16,12 @@ const hoc = (over: Partial<PlanItem> = {}): PlanItem => ({
 describe('học phí theo chu kỳ nộp (học trước, trả sau)', () => {
   beforeEach(() => applyRemoteState({ ...emptyState(), months: { '2026-11': { id: '2026-11', items: [hoc()] } } }));
 
-  it('tiền = buổi chưa nộp × đơn giá, nhảy theo +1; tắt nộp sau thì như cũ', () => {
+  it('tiền = buổi chưa nộp × đơn giá, nhảy theo +1; khoản chi theo buổi luôn là nộp sau', () => {
     for (let i = 0; i < 3; i++) addSession('hoc', 'Học tiếng Trung', '2026-11', '2026-11-20');
     expect(effectiveItems(getState(), '2026-11')[0]).toMatchObject({ amount: 825 * K, sessionsDone: 3 });
-    expect(paysNextMonth(hoc({ payNextMonth: false }))).toBe(false);
-    expect(applySessions([hoc({ payNextMonth: false })], { hoc: 2 }, { hoc: 9 })[0].amount).toBe(550 * K);
+    expect(paysNextMonth(hoc({ payNextMonth: false }))).toBe(true);
+    expect(paysNextMonth(hoc({ section: 'income' }))).toBe(false);
+    expect(applySessions([hoc()], { hoc: 2 }, { hoc: 9 })[0].amount).toBe(9 * 275 * K);
   });
 
   it('nộp có xác nhận: ghi 1 khoản chi ngày nộp, số buổi về 0, lưu lịch sử; buổi mới đếm lại từ 0', () => {
@@ -61,5 +62,27 @@ describe('nộp một phần', () => {
     for (let i = 0; i < 7; i++) addSession('hoc', 'Học tiếng Trung', '2026-12', '2026-12-05');
     expect(payTuition('hoc', '2026-12', '2026-12-06', 5)).toEqual({ ok: true, amount: 1375 * K, count: 5 });
     expect(effectiveItems(getState(), '2026-12')[0].sessionsDone).toBe(2);
+  });
+});
+
+describe('đã nộp kiểu cũ (tích trạng thái) → chuyển thành lần nộp, không trừ tiền lần nữa', () => {
+  it('trạng thái đã chi 1.375k + 5 buổi → 1 lần nộp phủ 5 buổi, số dư giữ nguyên, chạy lại không đổi', () => {
+    applyRemoteState({ ...emptyState(), months: { '2026-12': { id: '2026-12', items: [hoc()] } } });
+    for (let i = 0; i < 5; i++) addSession('hoc', 'Học tiếng Trung', '2026-12', '2026-12-01');
+    const before = getState();
+    const old = { ...before, balance: -1375 * K, status: { '2026-12:hoc:0': { state: 'done' as const, amount: 1375 * K, at: '2026-12-02T08:00:00Z' } } };
+    const f = foldTuitionStatus(old);
+    expect(f.balance).toBe(-1375 * K);
+    expect(f.status).toEqual({});
+    const pay = f.ledger.find((e) => e.id === 'tuition:2026-12:hoc:0');
+    expect(pay).toMatchObject({ amount: 1375 * K, paysItemId: 'hoc' });
+    expect((pay as { sessionIds?: string[] }).sessionIds).toHaveLength(5);
+    expect(unpaidSessionsMap(f.sessions, f.ledger).hoc ?? 0).toBe(0);
+    expect(foldTuitionStatus(f)).toEqual(f);
+    // Mở app (migrate) cũng tự chuyển: không còn buổi chưa nộp.
+    const m = migrate(JSON.parse(JSON.stringify(old)));
+    expect(m.balance).toBe(-1375 * K);
+    expect(unpaidSessionsMap(m.sessions, m.ledger).hoc ?? 0).toBe(0);
+    expect(effectiveItems(m, '2026-12')[0].amount).toBe(0);
   });
 });

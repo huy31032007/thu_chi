@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { effectiveBudgets, outsideBudget, budgetLines } from '../src/core/budget';
 import { emptyState } from '../src/app/migrate';
 import { monthExpenseTxns } from '../src/app/derive';
-import { applyRemoteState, getState, setBudget, toggleItemReceived } from '../src/app/state';
+import { addSession, applyRemoteState, getState, payTuition, setBudget } from '../src/app/state';
 import type { PlanItem } from '../src/core/types';
 
 const M = '2026-12';
@@ -19,7 +19,8 @@ describe('Học tiếng Trung (theo buổi) thuộc nhãn Giáo dục', () => {
       tags: [{ id: 'tag:giao-duc', name: 'Giáo dục' }],
       months: { [M]: { id: M, items: [{ ...hoc, quantity: 1 }], groups: [{ id: 'hoc-folder', section: 'expense', name: 'Học' }] } },
     });
-    toggleItemReceived('hoc', M, '2026-12-02');
+    addSession('hoc', 'Học tiếng Trung', M, '2026-12-01');
+    payTuition('hoc', M, '2026-12-02');
   };
   it('chưa đặt hạn mức Giáo dục → nằm ở chi ngoài ngân sách, dưới nhãn Giáo dục', () => {
     setup();

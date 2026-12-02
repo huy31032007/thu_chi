@@ -9,6 +9,7 @@ import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
 import { foldMonthStatus } from '../core/entries';
+import { foldTuitionStatus } from '../core/sessions';
 import type { Budget } from '../core/budget';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
@@ -687,5 +688,5 @@ export function migrate(raw: unknown): AppState {
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
   // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).
-  return v < 6 ? foldMonthStatus(out) : out;
+  return foldTuitionStatus(v < 6 ? foldMonthStatus(out) : out);
 }

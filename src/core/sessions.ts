@@ -17,8 +17,8 @@ export function sessionsDoneMap(logs: readonly SessionLog[], monthId: MonthId): 
   return out;
 }
 
-/** Khoản chi theo buổi nộp vào tháng sau ("học trước, trả sau"). Bật trong màn Sửa khoản (bật sẵn khi mở). */
-export const paysNextMonth = (it: Pick<PlanItem, 'bySession' | 'section' | 'payNextMonth'>) => !!it.bySession && it.section === 'expense' && it.payNextMonth === true;
+/** Khoản chi theo buổi luôn là "học trước, trả sau": đếm buổi chưa nộp, nộp có xác nhận thì về 0. */
+export const paysNextMonth = (it: Pick<PlanItem, 'bySession' | 'section'>) => !!it.bySession && it.section === 'expense';
 
 /** Số buổi dự kiến của khoản theo buổi (số nguyên ≥ 0). */
 export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
@@ -100,4 +100,68 @@ export function removeLatestSession(logs: readonly SessionLog[], itemId: string,
   if (l.count > 1) next[idx] = { ...l, count: l.count - 1 };
   else next.splice(idx, 1);
   return next;
+}
+
+/** Phần dữ liệu mà foldTuitionStatus đọc/ghi (AppState thoả cấu trúc này). */
+export interface TuitionFoldable {
+  status: Record<string, { state: string; amount?: number; at?: ISODate } | undefined>;
+  ledger: LedgerEntry[];
+  sessions: SessionLog[];
+  months: Record<string, { items: readonly PlanItem[] } | undefined>;
+}
+
+/**
+ * Khoản chi theo buổi (học trước, trả sau) mà trước đây được tích "đã chi" kiểu cũ (dấu `<tháng>:<khoản>:<k>`):
+ * chuyển mỗi dấu thành một lần nộp học phí (bút toán chi id `tuition:<dấu>`) phủ đúng số buổi cũ nhất tương ứng
+ * với số tiền đã trả, rồi bỏ dấu. Số dư giữ nguyên (bỏ dấu −tiền, thêm bút toán −tiền), các buổi đã trả không còn
+ * "chưa nộp" → không trừ tiền hai lần. Hàm thuần, chạy lại không đổi gì; id tất định nên hai máy ra cùng kết quả.
+ */
+export function foldTuitionStatus<S extends TuitionFoldable>(s: S): S {
+  const keys = Object.keys(s.status).filter((k) => s.status[k]?.state === 'done');
+  if (!keys.length) return s;
+  const any = new Map<string, PlanItem>();
+  for (const md of Object.values(s.months)) for (const it of md?.items ?? []) if (!any.has(it.id)) any.set(it.id, it);
+  let status: S['status'] | undefined;
+  const add: LedgerEntry[] = [];
+  const paid = paidSessionIds(s.ledger);
+  for (const k of keys) {
+    const m = /^(\d{4}-\d{2}):(.+):(\d+)$/.exec(k);
+    if (!m) continue;
+    const month = m[1];
+    const it = s.months[month]?.items.find((x) => x.id === m[2]) ?? any.get(m[2]);
+    if (!it || !paysNextMonth(it)) continue;
+    const st = s.status[k]!;
+    const amount = typeof st.amount === 'number' && Number.isSafeInteger(st.amount) ? st.amount : 0;
+    status ??= { ...s.status };
+    delete status[k];
+    if (amount <= 0) continue;
+    const want = it.unitAmount > 0 ? Math.round(amount / it.unitAmount) : 0;
+    const logs = s.sessions.filter((l) => l.itemId === it.id && !paid.has(l.id)).sort((a, b) => a.date.localeCompare(b.date));
+    const covered: string[] = [];
+    let n = 0;
+    for (const l of logs) {
+      if (n + l.count > want) break;
+      covered.push(l.id);
+      paid.add(l.id);
+      n += l.count;
+    }
+    const date = st.at && /^\d{4}-\d{2}-\d{2}$/.test(st.at) ? st.at : `${month}-01`;
+    const id = `tuition:${k}`;
+    if (s.ledger.some((e) => e.id === id)) continue;
+    add.push({
+      kind: 'expense',
+      id,
+      date,
+      monthId: date.slice(0, 7),
+      amount,
+      label: `Học phí ${it.label}${n ? ` (${n} buổi)` : ''}`,
+      sourceText: `Học phí ${it.label}`,
+      ...(it.tags?.length ? { tags: [...it.tags] } : {}),
+      ...(it.groupId ? { groupId: it.groupId } : {}),
+      paysItemId: it.id,
+      sessionIds: covered,
+    });
+  }
+  if (!status) return s;
+  return { ...s, status, ledger: add.length ? [...s.ledger, ...add] : s.ledger };
 }

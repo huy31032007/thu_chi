@@ -1,6 +1,7 @@
 // Đồng bộ mã hoá đầu-cuối với backend Cloudflare (worker/). Offline-first:
 // app luôn ghi vào máy trước; có mạng thì kéo bản trên máy chủ, gộp ba chiều, rồi đẩy lên.
 
+import { foldTuitionStatus } from '../core/sessions';
 import { foldMonthStatus, planLookup, repairEntries } from '../core/entries';
 import { balanceEffect } from '../core/ledger';
 import { deepEqual, merge3 } from '../core/merge3';
@@ -107,7 +108,7 @@ export function mergeStates(base: AppState | null, local: AppState, remote: AppS
   if (!base) return remote;
   // Buổi con ↔ bút toán `ent:*` khớp lại TRƯỚC khi tính số dư từ các bút toán. Dấu "đã nhận cả tháng" của khoản mà máy kia
   // vừa thêm buổi con → chuyển thành một buổi đã nhận (không đổi số dư, không bị ẩn rồi thu lần hai).
-  let merged = repairEntries(foldMonthStatus(merge3(base, local, remote, { prefer: 'local' })));
+  let merged = repairEntries(foldTuitionStatus(foldMonthStatus(merge3(base, local, remote, { prefer: 'local' }))));
   if (merged.settings.eduDeleted) merged = dropEduTag(merged);
 
   const [ob, ol, or, om] = [base, local, remote, merged].map(moneyFromOps);

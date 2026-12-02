@@ -121,7 +121,9 @@ export async function initStore(): Promise<void> {
       state = { ...state, tags: withTags(renamed, ['Giáo dục']).tags, settings: { ...state.settings, eduSeeded: true } };
       void saveRaw(state);
     }
-    if (raw && (raw as { schemaVersion?: number }).schemaVersion !== state.schemaVersion) void saveRaw(state);
+    const rawLedger = (raw as { ledger?: unknown[] } | null)?.ledger;
+    // Đổi schema, hoặc migrate vừa chuyển dấu "đã chi" kiểu cũ của học phí thành lần nộp → lưu ngay bản đã chuyển.
+    if (raw && ((raw as { schemaVersion?: number }).schemaVersion !== state.schemaVersion || (Array.isArray(rawLedger) && rawLedger.length !== state.ledger.length))) void saveRaw(state);
   } catch (e) {
     // Không đọc được: giữ nguyên bản gốc ở khoá riêng TRƯỚC khi lần lưu tiếp theo ghi đè dữ liệu trống lên.
     loadError = e instanceof Error ? e : new Error(String(e));

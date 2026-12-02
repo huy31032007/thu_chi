@@ -45,6 +45,8 @@ export function generateOccurrences(items: PlanItem[], monthId: MonthId): Occurr
     // Khoản thu có buổi con: tiền vào theo từng buổi (bút toán `ent:<id>`), không sinh lần phát sinh
     // để khỏi đếm đôi với danh sách Sắp tới / Lịch / dự phóng.
     if (it.section === 'income' && (it.entryCount ?? 0) > 0) continue;
+    // Học phí theo buổi (học trước, trả sau): nộp qua bảng xác nhận ở Kế hoạch, không có lần phát sinh để tích.
+    if (it.section === 'expense' && it.bySession) continue;
     const section = it.section;
     const r = it.dateRule;
     const mk = (date: ISODate, amount: number, index: number, count: number): Occurrence => ({
