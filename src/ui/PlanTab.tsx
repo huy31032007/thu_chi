@@ -279,15 +279,28 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const sectionBlock = (section: 'income' | 'expense') => {
     const gs = groups.filter((g) => g.section === section);
     const verb = section === 'income' ? 'nhận' : 'chi';
+    const secKey = 'sec:' + section;
+    const secClosed = !filtered && !!collapsed[secKey];
     return (
       <>
         <h2 class="section-h">
-          <span>{section === 'income' ? 'Khoản thu' : 'Khoản chi'}</span>
+          <button
+            type="button"
+            class="section-toggle"
+            aria-expanded={!secClosed}
+            aria-disabled={filtered || undefined}
+            onClick={() => !filtered && setCollapsed((c) => ({ ...c, [secKey]: !secClosed }))}
+          >
+            <span class={'folder-chev' + (secClosed ? '' : ' open')} aria-hidden="true">
+              <IconChevron size={18} />
+            </span>
+            <span>{section === 'income' ? 'Khoản thu' : 'Khoản chi'}</span>
+          </button>
           <span class={'section-total ' + section}>
             <NoteNum v={section === 'income' ? sum.income : sum.expense} class="num" />k
           </span>
         </h2>
-        {gs.map((g) => {
+        {!secClosed && gs.map((g) => {
           const xs = itemsOf(g);
           shownTotal += xs.length;
           if (filtered && xs.length === 0) return null;
@@ -355,7 +368,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             </section>
           );
         })}
-        {!filtered && (
+        {!filtered && !secClosed && (
           <button class="text-btn add-folder" onClick={() => setGroupEdit({ mode: 'new', section })}>
             <IconPlus /> Thêm thư mục {section === 'income' ? 'thu' : 'chi'}
           </button>

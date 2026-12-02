@@ -28,6 +28,8 @@ interface DayRow {
 
 export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay, onAnalysis }: Props) {
   const [mode, setMode] = useState<Mode>('safe');
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const toggleSec = (k: string) => setClosed((c) => ({ ...c, [k]: !c[k] }));
   const month: MonthId = selected.slice(0, 7);
   const n = daysInMonth(month);
   const floor = s.settings.floor;
@@ -240,8 +242,15 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
         {!selDay && selected < t && <p class="group-f">Ngày đã qua: chỉ hiện các khoản, không có số dư dự phóng.</p>}
       </section>
       <section class="group" aria-label="Sổ thu chi">
-        <h2 class="group-h">Sổ thu chi tháng {monthNum(month)}</h2>
-        <div class="card ledger">
+        <h2 class="group-h">
+          <button type="button" class="section-toggle" aria-expanded={!closed.ledger} onClick={() => toggleSec('ledger')}>
+            <span class={'folder-chev' + (closed.ledger ? '' : ' open')} aria-hidden="true">
+              <IconChevron size={18} />
+            </span>
+            <span>Sổ thu chi tháng {monthNum(month)}</span>
+          </button>
+        </h2>
+        {!closed.ledger && <div class="card ledger">
           <div class="ledger-row ledger-head" aria-hidden="true">
             <span>Ngày</span>
             <span>Diễn giải</span>
@@ -276,11 +285,18 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               </div>
             </>
           )}
-        </div>
+        </div>}
       </section>
       <section class="group" aria-label="Phân tích các tháng">
-        <h2 class="group-h">Phân tích các tháng</h2>
-        <div class="card">
+        <h2 class="group-h">
+          <button type="button" class="section-toggle" aria-expanded={!closed.analysis} onClick={() => toggleSec('analysis')}>
+            <span class={'folder-chev' + (closed.analysis ? '' : ' open')} aria-hidden="true">
+              <IconChevron size={18} />
+            </span>
+            <span>Phân tích các tháng</span>
+          </button>
+        </h2>
+        {!closed.analysis && <div class="card">
           {[...s.analyses].sort((a, b) => b.monthId.localeCompare(a.monthId)).map((a) => (
             <button class="row" key={a.id} onClick={() => onAnalysis(a.monthId)}>
               <span class="grow">
@@ -296,7 +312,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
             <IconPlus />
             <span class="grow">Phân tích tháng {monthNum(month)}</span>
           </button>
-        </div>
+        </div>}
       </section>
     </main>
   );

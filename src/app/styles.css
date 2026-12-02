@@ -1910,3 +1910,5 @@ h1[tabindex='-1']:focus {
 .ledger-row .span2 { grid-column: span 2; }
 .ledger-row .green { color: var(--green-ink); }
 .ledger-row .red { color: var(--red-ink); }
+.section-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -8px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.section-toggle:focus-visible { outline: 2px solid var(--tint); border-radius: 8px; }
