@@ -4,7 +4,7 @@ import { fmtK, speakVnd } from '../core/money';
 import { ddmm, type ISODate, type MonthId } from '../core/dates';
 import { paysNextMonth } from '../core/sessions';
 import type { PlanItem } from '../core/types';
-import { deleteEntry, payTuition, toggleItemReceived, tuitionPayments, type AppState } from '../app/state';
+import { deleteEntry, payTuition, setPaymentNote, toggleItemReceived, tuitionPayments, type AppState } from '../app/state';
 import { Check, haptic, IconChevron, IconTrash, NoteNum, Sheet, SheetTop } from './common';
 
 /**
@@ -38,6 +38,8 @@ export function ExpenseRow({
   const [confirm, setConfirm] = useState(false);
   const [payCount, setPayCount] = useState(0);
   const [history, setHistory] = useState(false);
+  const [payNote, setPayNote] = useState('');
+  const [editNote, setEditNote] = useState<string | null>(null);
   const payments = arrears ? tuitionPayments(s, it.id) : [];
   const unpaid = it.sessionsDone ?? 0;
   const done = arrears ? false : s.status[`${month}:${it.id}:0`]?.state === 'done';
@@ -94,7 +96,33 @@ export function ExpenseRow({
               {payments.map((p) => (
                 <li key={p.id}>
                   <span class="l2 num">{ddmm(p.date)}</span>
-                  <span class="grow">{p.sessionIds?.length ?? 0} buổi</span>
+                  <span class="grow">
+                    {p.sessionIds?.length ?? 0} buổi
+                    {editNote === p.id ? (
+                      <input
+                        type="text"
+                        class="pay-note-input"
+                        placeholder="vd: nộp cho tháng 10, tháng 11"
+                        maxLength={200}
+                        autocomplete="off"
+                        data-autofocus
+                        defaultValue={p.note ?? ''}
+                        aria-label={`Ghi chú lần nộp ngày ${ddmm(p.date)}`}
+                        onBlur={(e) => {
+                          setPaymentNote(p.id, e.currentTarget.value);
+                          setEditNote(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                          if (e.key === 'Escape') setEditNote(null);
+                        }}
+                      />
+                    ) : (
+                      <button type="button" class="text-btn pay-note-btn" onClick={() => setEditNote(p.id)} aria-label={`Sửa ghi chú lần nộp ngày ${ddmm(p.date)}`}>
+                        {p.note ? p.note : '+ ghi chú'}
+                      </button>
+                    )}
+                  </span>
                   <span class="num red">{fmtK(p.amount)}</span>
                   <button type="button" class="row-del" aria-label={`Xoá lần nộp ngày ${ddmm(p.date)} (các buổi quay lại thành chưa nộp)`} onClick={() => deleteEntry(p.id)}>
                     <IconTrash />
@@ -126,6 +154,10 @@ export function ExpenseRow({
               <span class="grow">Đơn giá</span>
               <span class="num">{fmtK(it.unitAmount)}</span>
             </div>
+            <label class="form-row">
+              <span>Ghi chú</span>
+              <input type="text" placeholder="vd: nộp cho tháng 10, tháng 11" maxLength={200} autocomplete="off" value={payNote} onInput={(e) => setPayNote(e.currentTarget.value)} />
+            </label>
             <div class="day-total">
               <span>Nộp hôm nay ({ddmm(t)})</span>
               <span class="v red" aria-label={speakVnd(it.unitAmount * payCount)}>
@@ -138,8 +170,11 @@ export function ExpenseRow({
             class="btn"
             data-autofocus
             onClick={() => {
-              const r = payTuition(it.id, month, t, payCount);
-              if (r.ok) setConfirm(false);
+              const r = payTuition(it.id, month, t, payCount, payNote);
+              if (r.ok) {
+                setConfirm(false);
+                setPayNote('');
+              }
             }}
           >
             Xác nhận đã nộp {fmtK(it.unitAmount * payCount)}
