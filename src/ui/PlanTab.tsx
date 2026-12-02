@@ -4,11 +4,12 @@ import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { addTag, deleteTag } from '../app/state';
+import { addTag, deleteTag, setItemTags } from '../app/state';
+import { ItemTagsSheet } from './ItemTagsSheet';
 import { effectiveItems, paidOf, summaryOf } from '../app/derive';
 import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NhanChips, NoteNum, Sheet, SheetTop } from './common';
+import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
 import { IncomeRow, EntrySheet, type EntrySheetState } from './IncomeRow';
 import { SessionControls, sessionSummary } from './SessionControls';
 
@@ -205,6 +206,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   // Chỉ đếm khoản nằm trong thư mục Thu/Chi (khoản hứng dư ở mục Đầu tư không bị lọc).
   const counts = tagCounts(items.filter((i) => i.section !== 'allocation'), groups, s.tags.map((x) => x.id));
   const [manageTags, setManageTags] = useState(false);
+  const [tagSheet, setTagSheet] = useState<string | null>(null);
   const [newTag, setNewTag] = useState('');
   let shownTotal = 0;
 
@@ -244,6 +246,33 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
       </div>
     );
   };
+
+  const nameOf = (id: string) => s.tags.find((x) => x.id === id)?.name ?? id.replace(/^tag:/, '');
+  const nhanLine = (it: PlanItem) => (
+    <div class="item-nhan">
+      {(it.tags ?? []).map((id) => (
+        <span class="nhan-chip" key={id}>
+          #{nameOf(id)}
+          <button
+            type="button"
+            aria-label={`Gỡ nhãn ${nameOf(id)} khỏi ${it.label}`}
+            onClick={() =>
+              setItemTags(
+                month,
+                it.id,
+                (it.tags ?? []).filter((x) => x !== id).map(nameOf),
+              )
+            }
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      <button type="button" class="nhan-plus" onClick={() => setTagSheet(it.id)}>
+        + Nhãn
+      </button>
+    </div>
+  );
 
   const sectionBlock = (section: 'income' | 'expense') => {
     const gs = groups.filter((g) => g.section === section);
@@ -299,12 +328,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         onEdit={() => onEdit(it.id)}
                         onDelete={() => deleteItem(month, it)}
                         onSheet={setEntrySheet}
-                        tags={
-                          <>
-                            <Tags it={it} />
-                            <NhanChips ids={it.tags} all={s.tags} />
-                          </>
-                        }
+                        tags={<Tags it={it} />}
+                        below={nhanLine(it)}
                       />
                     ) : (
                       <ExpenseRow
@@ -314,12 +339,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         month={month}
                         t={t}
                         sub={timesText(it, verb)}
-                        tags={
-                          <>
-                            <Tags it={it} />
-                            <NhanChips ids={it.tags} all={s.tags} />
-                          </>
-                        }
+                        tags={<Tags it={it} />}
+                        below={nhanLine(it)}
                         extra={it.bySession ? <SessionControls item={it} month={month} t={t} /> : undefined}
                         onEdit={() => onEdit(it.id)}
                         onDelete={() => deleteItem(month, it)}
@@ -484,6 +505,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
           </div>
         </Sheet>
       )}
+
+      {tagSheet && <ItemTagsSheet s={s} month={month} item={items.find((i) => i.id === tagSheet)} onClose={() => setTagSheet(null)} />}
 
       {sectionBlock('income')}
       {sectionBlock('expense')}

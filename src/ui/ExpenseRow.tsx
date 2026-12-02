@@ -14,6 +14,7 @@ export function ExpenseRow({
   sub,
   tags,
   extra,
+  below,
   onEdit,
   onDelete,
 }: {
@@ -24,12 +25,14 @@ export function ExpenseRow({
   sub?: string;
   tags: ComponentChildren;
   extra?: ComponentChildren;
+  below?: ComponentChildren;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const done = s.status[`${month}:${it.id}:0`]?.state === 'done';
   const subText = sub;
   return (
+    <div>
     <div class="row-wrap item-row">
       <button
         type="button"
@@ -60,6 +63,8 @@ export function ExpenseRow({
       <button type="button" class="row-del" aria-label={`Xoá ${it.label}`} onClick={onDelete}>
         <IconTrash />
       </button>
+    </div>
+    {below}
     </div>
   );
 }

@@ -261,6 +261,7 @@ export function IncomeRow({
   onDelete,
   onSheet,
   tags,
+  below,
 }: {
   s: AppState;
   it: PlanItem;
@@ -273,6 +274,7 @@ export function IncomeRow({
   onDelete: () => void;
   onSheet: (x: EntrySheetState) => void;
   tags: preact.ComponentChildren;
+  below?: preact.ComponentChildren;
 }) {
   const hasEntries = (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
@@ -322,6 +324,7 @@ export function IncomeRow({
           <IconTrash />
         </button>
       </div>
+      {below}
       {open && (
         <>
           <EntriesPanel s={s} it={it} month={month} t={t} id={panelId} onSheet={onSheet} />
