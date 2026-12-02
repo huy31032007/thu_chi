@@ -122,8 +122,8 @@ export interface QuickExpense {
   readonly budgetItemId?: string;
   readonly wallet?: WalletTag;
   readonly tags?: readonly string[];
-  /** Khoản chi trong kế hoạch mà khoản chi nhanh này tính vào (vd "Xăng"). */
-  readonly itemId?: string;
+  /** Thư mục chi (vd "Học", "Cố định") mà khoản chi nhanh này tính vào. */
+  readonly groupId?: string;
 }
 
 /** Đối soát: số dư app chỉnh cho khớp số dư thật. */

@@ -4,7 +4,7 @@ import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, dayNum, ddmm, monthNum, type ISODate, type MonthId } from '../core/dates';
 import { fmtK, fold } from '../core/money';
 import { parseLine } from '../core/parser/line';
-import { deficitReport, effectiveItems, todayView } from '../app/derive';
+import { deficitReport, todayView } from '../app/derive';
 import {
   addLine,
   addQuickExpense,
@@ -12,6 +12,7 @@ import {
   applyMonthClose,
   clearOverride,
   deleteEntry,
+  monthGroups,
   monthClose,
   receiveExtra,
   reconcile,
@@ -38,7 +39,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const [text, setText] = useState('');
   const [budget, setBudget] = useState<string>('');
   const [touched, setTouched] = useState(false);
-  const [planItem, setPlanItem] = useState('');
+  const [folder, setFolder] = useState('');
   const [newTag, setNewTag] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const p = text.trim() ? parseLine(extractTags(text).clean, opts(s)) : null;
@@ -52,7 +53,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   }
   const chosen = touched ? budget : suggested;
   const env = envs.find((e) => e.itemId === chosen);
-  const planItems = effectiveItems(s, d.slice(0, 7)).filter((i) => i.section === 'expense');
+  const folders = monthGroups(s, d.slice(0, 7)).filter((g) => g.section === 'expense');
   const addNewTag = () => {
     const n = cleanTagName(newTag);
     if (n && !text.split(/\s+/).includes('#' + n.replace(/\s+/g, '-'))) setText((x) => `${x.trim()} #${n.replace(/\s+/g, '-')}`.trim());
@@ -62,7 +63,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], planItem || undefined);
+    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], folder || undefined);
     if (!r.ok) return setErr(r.message);
     onClose();
   };
@@ -145,18 +146,18 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
             {env ? envelopeNote(env.label, env.remaining, env.held, p?.ok ? p.amount : 0) : `Ngoài kế hoạch: trừ thẳng số dư, Tiêu được hôm nay giảm ${p?.ok ? fmtK(p.amount) : 'ngay'}.`}
           </p>
         </div>
-        {planItems.length > 0 && (
+        {folders.length > 0 && (
           <div>
             <h2 class="group-h" style={{ padding: '0 4px' }}>
-              Tính vào khoản chi
+              Tính vào mục chi
             </h2>
-            <div class="chips" role="group" aria-label="Tính vào khoản chi">
-              <button type="button" class="chip" aria-pressed={planItem === ''} onClick={() => setPlanItem('')}>
+            <div class="chips" role="group" aria-label="Tính vào mục chi">
+              <button type="button" class="chip" aria-pressed={folder === ''} onClick={() => setFolder('')}>
                 Không chọn
               </button>
-              {planItems.map((i) => (
-                <button type="button" class="chip" key={i.id} aria-pressed={planItem === i.id} onClick={() => setPlanItem(i.id)}>
-                  {i.label}
+              {folders.map((g) => (
+                <button type="button" class="chip" key={g.id} aria-pressed={folder === g.id} onClick={() => setFolder(g.id)}>
+                  {g.name}
                 </button>
               ))}
             </div>

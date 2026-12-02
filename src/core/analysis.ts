@@ -61,8 +61,7 @@ export function monthStats(i: PackInput): MonthStats {
   for (const e of i.ledger) {
     if (e.kind !== 'expense' || e.monthId !== i.month) continue;
     const q = e as QuickExpense;
-    const it = q.itemId ? itemOf.get(q.itemId) : undefined;
-    lines.push({ date: q.date, label: q.label, amount: q.amount, source: 'chi nhanh', folder: it ? folderOf(it) : undefined, tags: [...new Set([...(q.tags ?? []).map(tagName), ...(it?.tags ?? []).map(tagName)])] });
+    lines.push({ date: q.date, label: q.label, amount: q.amount, source: 'chi nhanh', folder: i.groups.find((g) => g.id === q.groupId)?.name, tags: (q.tags ?? []).map(tagName) });
   }
   lines.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 

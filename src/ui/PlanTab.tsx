@@ -247,10 +247,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
     );
   };
 
-  const extraSpentText = (it: PlanItem) => {
-    const sum = s.ledger.reduce((a, e) => (e.kind === 'expense' && e.itemId === it.id && e.monthId === month ? a + e.amount : a), 0);
-    return sum > 0 ? `chi thêm ${fmtK(sum)}` : undefined;
-  };
+  /** Chi nhanh đã tính vào thư mục chi này trong tháng. */
+  const folderExtra = (g: PlanGroup) => s.ledger.reduce((a, e) => (e.kind === 'expense' && e.groupId === g.id && e.monthId === month ? a + e.amount : a), 0);
   const nameOf = (id: string) => s.tags.find((x) => x.id === id)?.name ?? id.replace(/^tag:/, '');
   const nhanLine = (it: PlanItem) => (
     <div class="item-nhan">
@@ -305,7 +303,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                   <span class="folder-body">
                     <span class="folder-name">{g.name}</span>
                     <span class="folder-meta">
-                      {filtered ? `${xs.length}/${allOf(g)}` : xs.length} khoản · <NoteNum v={total(xs)} class="math" />k
+                      {filtered ? `${xs.length}/${allOf(g)}` : xs.length} khoản · <NoteNum v={total(xs)} class="math" />k{folderExtra(g) > 0 && <> · chi thêm <NoteNum v={folderExtra(g)} class="math" />k</>}
                     </span>
                   </span>
                   <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
@@ -342,7 +340,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         it={it}
                         month={month}
                         t={t}
-                        sub={[timesText(it, verb), extraSpentText(it)].filter(Boolean).join(' · ') || undefined}
+                        sub={timesText(it, verb)}
                         tags={<Tags it={it} />}
                         below={nhanLine(it)}
                         extra={it.bySession ? <SessionControls item={it} month={month} t={t} /> : undefined}
