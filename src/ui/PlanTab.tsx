@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { addMonths, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
-import { DEFAULT_VIEW, isFiltered, SORT_LABELS, TAG_LABELS, tagCounts, viewItems, type FixedFilter, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
+import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
 import { addTag, deleteTag } from '../app/state';
 import { effectiveItems, paidOf, summaryOf } from '../app/derive';
@@ -424,14 +424,10 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             </label>
           </div>
           <div class="chips" role="group" aria-label="Lọc khoản">
-            {(Object.keys(TAG_LABELS) as FixedFilter[])
-              .filter((k) => k === 'all' || counts[k] > 0 || view.tag === k)
-              .map((k) => (
-                <button type="button" key={k} class="chip" aria-pressed={view.tag === k} onClick={() => setView((v) => ({ ...v, tag: k }))}>
-                  {TAG_LABELS[k]}
-                  <span class="chip-n num">{counts[k]}</span>
-                </button>
-              ))}
+            <button type="button" class="chip" aria-pressed={view.tag === 'all'} onClick={() => setView((v) => ({ ...v, tag: 'all' }))}>
+              Tất cả
+              <span class="chip-n num">{counts.all}</span>
+            </button>
             {s.tags.map((tg) => (
               <button type="button" key={tg.id} class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
                 #{tg.name}
