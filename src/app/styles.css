@@ -2057,3 +2057,29 @@ h1[tabindex='-1']:focus {
   .dd-menu, .dd-menu.closing, .dd-item, .folder-list, .filter-panel, .ent-panel, .ledger, .chips-scroll > * { animation: none; }
   .dd-chev { transition: none; }
 }
+
+/* Thanh đầu Kế hoạch: nền mờ trải hết chiều ngang và nhạt dần xuống dưới, không còn mép cứng
+   đè lên nền aurora (trước đây là một khối chữ nhật bằng cột nội dung trên màn hình rộng). */
+html { overflow-x: clip; }
+.summary {
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
+}
+.summary::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: -14px;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 82%, transparent), color-mix(in srgb, var(--bg) 55%, transparent) 70%, transparent);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+  pointer-events: none;
+}
