@@ -1923,3 +1923,58 @@ h1[tabindex='-1']:focus {
 .ledger-row .red { color: var(--red-ink); }
 .section-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -8px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .section-toggle:focus-visible { outline: 2px solid var(--tint); border-radius: 8px; }
+
+/* ───── Thẻ kính hiện tiền (kiểu bảng điều khiển kính mờ) ───── */
+.glass-panel {
+  --gl-rim: rgba(255, 253, 246, 0.6);
+  --gl-gloss: rgba(255, 251, 242, 0.55);
+  --gl-shade: rgba(57, 40, 28, 0.12);
+  --gl-inner: rgba(255, 250, 245, 0.5);
+  position: relative;
+  border: 1px solid var(--gl-rim);
+  background:
+    linear-gradient(148deg, var(--gl-gloss), transparent 26% 74%, rgba(255, 251, 242, 0.25)),
+    color-mix(in srgb, var(--surface-solid) 72%, transparent);
+  box-shadow:
+    inset 1px 1px 1px rgba(255, 255, 255, 0.85),
+    inset -1px -1px 1px var(--gl-shade),
+    0 1px 3px rgba(35, 21, 14, 0.08),
+    0 18px 48px rgba(35, 21, 14, 0.1);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+@media (prefers-color-scheme: dark) {
+  .glass-panel {
+    --gl-rim: rgba(255, 236, 212, 0.18);
+    --gl-gloss: rgba(255, 237, 213, 0.08);
+    --gl-shade: rgba(0, 0, 0, 0.3);
+    --gl-inner: rgba(255, 240, 225, 0.06);
+    box-shadow:
+      inset 1px 1px 1px rgba(255, 242, 225, 0.18),
+      inset -1px -1px 1px var(--gl-shade),
+      0 18px 48px rgba(0, 0, 0, 0.35);
+  }
+}
+.glass-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.glass-title { margin: 0; font-size: 0.9375rem; font-weight: 650; color: var(--label-2); }
+.glass-unit { font-size: 0.6875rem; font-weight: 750; letter-spacing: 0.04em; padding: 4px 8px; border-radius: 7px; background: var(--gl-inner); color: var(--label-2); box-shadow: inset 0 1px 0 var(--gl-gloss); }
+.glass-number { letter-spacing: -0.03em; }
+.glass-change { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--label-2); margin-bottom: 12px; }
+.glass-delta { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 8px; font-weight: 750; color: var(--green-ink); background: color-mix(in srgb, var(--green-ink) 12%, transparent); }
+.glass-delta.up { color: var(--red-ink); background: color-mix(in srgb, var(--red-ink) 11%, transparent); }
+.glass-streams { display: flex; border-radius: 14px; background: var(--gl-inner); box-shadow: inset 0 1px 0 var(--gl-gloss); padding: 9px 2px; margin-bottom: 4px; }
+.glass-streams > * { flex: 1; min-width: 0; padding: 0 10px; text-align: left; background: none; border: 0; font: inherit; color: inherit; }
+.glass-streams > * + * { border-left: 1px solid var(--line); }
+.glass-streams span { display: block; font-size: 0.6875rem; color: var(--label-2); }
+.glass-streams strong { display: block; margin-top: 3px; font-size: 0.9375rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glass-streams button { min-height: 44px; cursor: pointer; }
+.glass-streams button span { color: var(--tint); }
+
+.summary-card.glass-panel { padding: 8px; gap: 8px; border-radius: 22px; }
+.glass-tile { border-radius: 15px; padding: 10px 11px; background: var(--gl-inner); box-shadow: inset 0 1px 0 var(--gl-gloss); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.glass-tile .v { display: block; font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glass-tile .v::after { content: 'k'; font-size: 0.55em; margin-left: 1px; color: inherit; opacity: 0.7; }
+.glass-tile.accent { color: #fff; background: radial-gradient(ellipse at 5% -20%, #3a9381, transparent 68%), linear-gradient(145deg, #1e7461, #08443a); box-shadow: inset 0 1px 2px rgba(214, 252, 240, 0.45), 0 6px 14px rgba(19, 78, 64, 0.17); }
+.glass-tile.accent .k { color: #dff3ec; }
+.glass-tile.accent.neg { background: linear-gradient(145deg, #b3473a, #7c2a20); }
+.summary-card.glass-panel .flow { margin-top: 2px; padding: 8px 4px 2px; }

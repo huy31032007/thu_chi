@@ -2,12 +2,12 @@ import { useState } from 'preact/hooks';
 import { planLookup } from '../core/entries';
 import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
-import { fmtK, speakVnd, toK } from '../core/money';
-import { effectiveItems, todayView } from '../app/derive';
+import { fmtK, speakVnd } from '../core/money';
+import { effectiveItems, paidOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
 import { defaultEntryAmount, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
-import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
+import { Check, CountUp, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
 
 interface Props {
   s: AppState;
@@ -73,14 +73,22 @@ export function TodayTab(p: Props) {
   const v = todayView(s, t);
   // Đã tiêu hôm nay = chi nhanh ghi hôm nay + khoản chi cố định đánh dấu đã trả hôm nay.
   const itemIn = planLookup(s.months);
-  const spentToday =
-    s.ledger.reduce((a, e) => (e.kind === 'expense' && e.date === t ? a + e.amount : a), 0) +
+  const spentOn = (day: ISODate) =>
+    s.ledger.reduce((a, e) => (e.kind === 'expense' && e.date === day ? a + e.amount : a), 0) +
     Object.entries(s.status).reduce((a, [occId, st]) => {
-      if (st?.state !== 'done' || st.at !== t || typeof st.amount !== 'number' || !Number.isFinite(st.amount)) return a;
+      if (st?.state !== 'done' || st.at !== day || typeof st.amount !== 'number' || !Number.isFinite(st.amount)) return a;
       const parts = occId.split(':'); // `${tháng}:${khoản}:${chỉ số}`
       const sec = parts.length >= 3 ? itemIn(parts[0], parts.slice(1, -1).join(':'))?.section : undefined;
       return sec === 'expense' ? a + st.amount : a;
     }, 0);
+  const spentToday = spentOn(t);
+  const spentYesterday = spentOn(addDays(t, -1));
+  const monthOut = paidOf(s, m, 'expense');
+  const monthIn = paidOf(s, m, 'income');
+  // Chênh lệch so với hôm qua: tăng chi = cần để ý (màu đất nung), giảm = tốt (xanh).
+  const delta = spentToday - spentYesterday;
+  const deltaText =
+    spentYesterday === 0 ? (spentToday === 0 ? 'Chưa tiêu gì' : 'Hôm qua chưa tiêu') : delta === 0 ? 'Bằng hôm qua' : `${delta > 0 ? '+' : '−'}${Math.round((Math.abs(delta) / spentYesterday) * 100)}%`;
   const guessCount = items.filter((i) => i.dateIsGuess).length;
 
   const until = addDays(t, 7);
@@ -101,20 +109,34 @@ export function TodayTab(p: Props) {
     <main class="screen" aria-labelledby="today-h">
       {header}
 
-      <section class="hero" aria-labelledby="today-h">
-        <div class="hero-label">
-          <h1 id="today-h" style={{ margin: 0, font: 'inherit' }}>
+      <section class="hero glass-panel" aria-labelledby="today-h">
+        <div class="glass-head">
+          <h1 id="today-h" class="glass-title">
             Đã tiêu hôm nay
           </h1>
+          <span class="glass-unit">VND</span>
         </div>
-        <p class="hero-num" aria-label={speakVnd(spentToday)}>
-          {toK(spentToday)}
+        <p class="hero-num glass-number">
+          <CountUp v={spentToday} />
           <span class="unit">k</span>
         </p>
-        <div class="hero-meta">
-          <button onClick={p.onReconcile} aria-label={`Số dư hiện tại ${speakVnd(s.balance)}. Đối soát`}>
-            Số dư: <span class="num">{fmtK(s.balance)}</span>
+        <div class="glass-change">
+          <span class={'glass-delta' + (spentYesterday > 0 && delta > 0 ? ' up' : '')}>{deltaText}</span>
+          {spentYesterday > 0 && <span>so với hôm qua ({fmtK(spentYesterday)})</span>}
+        </div>
+        <div class="glass-streams" aria-label="Tháng này">
+          <button type="button" onClick={p.onReconcile} aria-label={`Số dư hiện tại ${speakVnd(s.balance)}. Đối soát`}>
+            <span>Số dư</span>
+            <strong class={s.balance < 0 ? 'red' : ''}>{fmtK(s.balance)}</strong>
           </button>
+          <div>
+            <span>Chi tháng này</span>
+            <strong class="red">{fmtK(monthOut)}</strong>
+          </div>
+          <div>
+            <span>Thu tháng này</span>
+            <strong class="green">{fmtK(monthIn)}</strong>
+          </div>
         </div>
         <div class="hero-actions">
           <button class="btn gray" onClick={p.onQuick}>

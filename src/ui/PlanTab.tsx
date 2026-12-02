@@ -11,7 +11,7 @@ import type { QuickExpense } from '../core/types';
 import { effectiveItems, paidOf, paidOfItem, summaryOf } from '../app/derive';
 import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
-import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
+import { CountUp, IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
 import { IncomeRow, EntrySheet, type EntrySheetState } from './IncomeRow';
 import { SessionControls, sessionSummary } from './SessionControls';
 
@@ -433,20 +433,21 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
           </div>
         </div>
         {items.length > 0 && (
-          <div class="summary-card" aria-label="Tóm tắt tháng">
-            <div>
+          <div class="summary-card glass-panel" aria-label="Tóm tắt tháng">
+            <div class="glass-tile">
               <div class="k">Thu đã nhận</div>
-              <div class="v green">{fmtK(paidOf(s, month, 'income'))}</div>
+              <CountUp v={paidOf(s, month, 'income')} class="v green" />
               <div class="k">kế hoạch {fmtK(sum.income)}</div>
             </div>
-            <div>
+            <div class="glass-tile">
               <div class="k">Chi đã trả</div>
-              <div class="v">{fmtK(paidOf(s, month, 'expense'))}</div>
+              <CountUp v={paidOf(s, month, 'expense')} class="v red" />
               <div class="k">kế hoạch {fmtK(sum.expense)}</div>
             </div>
-            <div>
+            <div class={'glass-tile accent' + (s.balance < 0 ? ' neg' : '')}>
               <div class="k">Tài sản</div>
-              <div class={'v ' + (s.balance < 0 ? 'red' : 'gold')}>{fmtK(s.balance)}</div>
+              <CountUp v={s.balance} class="v" />
+              <div class="k">số dư hiện có</div>
             </div>
             <div class="flow">
               {rem ? (

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmtK, speakVnd, toK } from '../core/money';
 import { evalExpr } from '../core/parser/expr';
 
@@ -298,5 +298,42 @@ export function NhanChips({ ids, all }: { ids?: readonly string[]; all: readonly
         </span>
       ))}
     </>
+  );
+}
+
+/**
+ * Số tiền "đếm lên" tới giá trị mới (kiểu bảng điều khiển). Tôn trọng "giảm chuyển động":
+ * khi đó hiện ngay. Đọc màn hình đọc giá trị cuối (aria-label), không đọc từng bước.
+ */
+export function CountUp({ v, class: cls }: { v: number; class?: string }) {
+  const [shown, setShown] = useState(v);
+  const from = useRef(v);
+  useEffect(() => {
+    const start = from.current;
+    from.current = v;
+    if (start === v) return;
+    let reduce = false;
+    try {
+      reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      /* không có matchMedia */
+    }
+    if (reduce) return setShown(v);
+    const t0 = performance.now();
+    const dur = 650;
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      setShown(k >= 1 ? v : Math.round(start + (v - start) * e));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [v]);
+  return (
+    <span class={cls} aria-label={speakVnd(v)}>
+      <span aria-hidden="true">{(shown < 0 ? '−' : '') + toK(Math.abs(shown))}</span>
+    </span>
   );
 }
