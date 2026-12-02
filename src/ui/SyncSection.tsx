@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { randomPassphrase, type SyncKeys } from '../app/crypto';
 import type { AppState } from '../app/state';
-import type { LinkPayload, RemoteRecord } from '../app/sync';
+import { decodeLink, type LinkPayload, type RemoteRecord } from '../app/sync';
 import { DEFAULT_SYNC_URL, sync, useSyncStatus } from '../app/syncRuntime';
 
 const MIN_PASS = 10;
@@ -38,8 +38,20 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
     }
   };
 
+  // Link kết nối dán tay (icon trên Màn hình chính iPhone: bấm link sẽ mở Safari chứ không mở trong icon).
+  const [pasteText, setPasteText] = useState('');
+  const [pasted, setPasted] = useState<LinkPayload | null>(null);
+  const active = link ?? pasted;
+  const usePasted = async () => {
+    const l = await decodeLink(pasteText.trim());
+    if (!l) return setErr('Link kết nối không hợp lệ. Tạo lại link trên máy đang có dữ liệu rồi dán đủ cả đường link.');
+    setErr(null);
+    setPasted(l);
+  };
+
   // Mở từ link kết nối: dùng khoá trong link, khỏi nhập mật khẩu.
   useEffect(() => {
+    const link = active;
     if (!link || sync.enabled) return;
     setEndpoint(link.endpoint);
     void run(async () => {
@@ -50,7 +62,7 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
       } else if (remote) setStep({ kind: 'choose', keys, remote });
       else setStep({ kind: 'create', keys });
     });
-  }, [link]);
+  }, [active]);
 
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const [linkMsg, setLinkMsg] = useState<string | null>(null);
@@ -220,7 +232,7 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
     );
   }
 
-  if (link && busy) {
+  if (active && busy) {
     return (
       <section class="group">
         <h2 class="group-h">Đồng bộ</h2>
@@ -280,8 +292,31 @@ export function SyncSection({ s, onToast, link }: { s: AppState; onToast: (m: st
           </button>
         </div>
       </form>
+      <div class="card" style={{ marginTop: '12px' }}>
+        <div class="form-row" style={{ display: 'block' }}>
+          <span>Hoặc dán link kết nối</span>
+          <div class="nhan-add" style={{ marginTop: '8px' }}>
+            <input
+              class="field"
+              type="url"
+              inputMode="url"
+              autocapitalize="off"
+              autocomplete="off"
+              spellcheck={false}
+              placeholder="https://…#sync=…"
+              aria-label="Link kết nối"
+              value={pasteText}
+              onInput={(e) => setPasteText(e.currentTarget.value)}
+            />
+            <button type="button" class="btn gray" style={{ width: 'auto', padding: '0 16px' }} disabled={busy || !pasteText.trim()} onClick={() => void usePasted()}>
+              Kết nối
+            </button>
+          </div>
+        </div>
+      </div>
       {err && <p class="group-f red">{err}</p>}
       <p class="group-f">
+        Trên iPhone, icon ở Màn hình chính có dữ liệu riêng với Safari: mở Cài đặt trong icon rồi dán link kết nối (hoặc nhập cùng mật khẩu) để dùng chung dữ liệu.
         Nhập cùng một mật khẩu trên máy tính và điện thoại để dùng chung dữ liệu. Mật khẩu dùng để mã hoá dữ liệu: mất mật khẩu thì không mở được bản đồng bộ, hãy lưu nó vào
         Ghi chú hoặc trình quản lý mật khẩu.
       </p>
