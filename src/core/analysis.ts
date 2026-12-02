@@ -28,6 +28,7 @@ export interface SpendLine {
   source: 'kế hoạch' | 'chi nhanh';
   folder?: string;
   tags: string[];
+  note?: string;
 }
 
 export interface MonthStats {
@@ -55,6 +56,7 @@ export function monthStats(i: PackInput): MonthStats {
       amount: st.amount ?? o.amount,
       source: 'kế hoạch',
       folder: it ? folderOf(it) : undefined,
+      note: it?.note,
       tags: (it?.tags ?? []).map(tagName),
     });
   }
@@ -136,7 +138,7 @@ export function buildMonthPack(i: PackInput, prev?: { month: MonthId; stats: Mon
   if (!st.lines.length) out.push('(trống)');
   for (const l of st.lines) {
     const d = l.date ? l.date.slice(8) + '/' + l.date.slice(5, 7) : '--';
-    out.push(`- ${d} ${l.label}: ${vnd(l.amount)} [${l.source}${l.folder ? ' · ' + l.folder : ''}${l.tags.length ? ' · ' + l.tags.map((t) => '#' + t).join(' ') : ''}]`);
+    out.push(`- ${d} ${l.label}: ${vnd(l.amount)} [${l.source}${l.folder ? ' · ' + l.folder : ''}${l.tags.length ? ' · ' + l.tags.map((t) => '#' + t).join(' ') : ''}]${l.note ? ' — ' + l.note : ''}`);
   }
   const inc = i.occurrences.filter((o) => o.section === 'income');
   const incomeLines = inc.map((o) => `- ${o.label}: ${vnd(i.status[o.id]?.amount ?? o.amount)} (${i.status[o.id]?.state === 'done' ? 'đã nhận' : 'chưa nhận'})`);

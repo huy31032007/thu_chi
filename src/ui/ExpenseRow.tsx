@@ -53,6 +53,7 @@ export function ExpenseRow({
             {tags}
           </span>
           {subText && <span class="s">{subText}</span>}
+          {it.note && <span class="s note">{it.note}</span>}
         </span>
         <span class={'amt-cell'}>
           <NoteNum v={it.amount} class="amt math" />

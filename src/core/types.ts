@@ -57,6 +57,8 @@ export interface PlanItem {
   readonly entryReceived?: number;
   /** id các nhãn gắn cho khoản này (xem `Tag`). */
   readonly tags?: readonly string[];
+  /** Ghi chú tự do của người dùng cho khoản này. */
+  readonly note?: string;
 }
 
 /** Nhãn người dùng tự đặt. id = "tag:" + tên bỏ dấu, nên hai máy cùng đặt một nhãn thì gộp. */

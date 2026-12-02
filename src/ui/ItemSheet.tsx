@@ -23,6 +23,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
   const groups = monthGroups(s, month);
   const intQty = (item.quantity >= 1 || (item.bySession && item.quantity === 0)) && Number.isInteger(item.quantity);
   const [label, setLabel] = useState(item.label);
+  const [note, setNote] = useState(item.note ?? '');
   const [unitText, setUnitText] = useState(toInput(intQty ? item.unitAmount : item.amount));
   const [qty, setQty] = useState(intQty ? item.quantity : 1);
   const [bySession, setBySession] = useState(!!item.bySession);
@@ -69,6 +70,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
     const exp = section === 'expense';
     const patch: Partial<PlanItem> = {
       label: label.trim(),
+      note: note.replace(/\s+/g, ' ').trim().slice(0, 200) || undefined,
       unitAmount: unit,
       quantity: q,
       amount: unit * q,
@@ -131,6 +133,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
                 setErr(null);
               }}
             />
+          </label>
+          <label class="form-row">
+            <span>Ghi chú</span>
+            <input type="text" placeholder="vd: gửi mẹ, hạn 15" maxLength={200} value={note} autocomplete="off" onInput={(e) => setNote(e.currentTarget.value)} />
           </label>
           <label class="form-row">
             <span>Số tiền mỗi lần</span>
