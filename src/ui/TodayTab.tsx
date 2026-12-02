@@ -253,7 +253,6 @@ export function TodayTab(p: Props) {
               </div>
             ))}
           </div>
-          <p class="group-f">Mỗi buổi tích "đã nhận" thì tiền cộng vào số dư. Tổng khoản thu tự theo các buổi.</p>
         </section>
       )}
 
@@ -277,7 +276,6 @@ export function TodayTab(p: Props) {
               </div>
             ))}
           </div>
-          <p class="group-f">Mỗi buổi bạn bấm +1, tiền chi của khoản tự tăng. Thận trọng chỉ tính các buổi đã học.</p>
         </section>
       )}
 
