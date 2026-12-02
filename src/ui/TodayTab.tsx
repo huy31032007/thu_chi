@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
 import { effectiveDate, type Occurrence } from '../core/cashflow';
-import { addDays, dayNum, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
+import { addDays, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
 import { fmtK, speakVnd, toK } from '../core/money';
 import { effectiveItems, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { SessionControls, sessionSummary } from './SessionControls';
 import { defaultEntryAmount, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
-import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, IconWarn, Money } from './common';
+import { Check, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
 
 interface Props {
   s: AppState;
@@ -44,7 +44,6 @@ export function TodayTab(p: Props) {
   const m = t.slice(0, 7);
   const items = effectiveItems(s, m);
   const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
-  const floor = s.settings.floor;
 
   const header = (
     <div class="navbar">
@@ -61,7 +60,7 @@ export function TodayTab(p: Props) {
         {header}
         <div class="empty">
           <h2 id="today-h">Lập kế hoạch tháng {Number(m.slice(5))}</h2>
-          <p>Dán ghi chú thu chi của bạn hoặc gõ từng dòng. Sau đó app tính số tiền tiêu được mỗi ngày.</p>
+          <p>Dán ghi chú thu chi của bạn hoặc gõ từng dòng để bắt đầu theo dõi chi tiêu.</p>
           <button class="btn" onClick={p.onGoPlan}>
             Mở Kế hoạch
           </button>
@@ -71,12 +70,11 @@ export function TodayTab(p: Props) {
   }
 
   const v = todayView(s, t);
-  const { safe, reserved } = v.sts;
-  const short = v.shortfalls[0];
-  const late = v.late[0];
+  // Đã tiêu hôm nay = chi nhanh ghi hôm nay + khoản chi cố định đánh dấu đã trả hôm nay.
+  const spentToday =
+    s.ledger.reduce((a, e) => (e.kind === 'expense' && e.date === t ? a + e.amount : a), 0) +
+    v.occ.reduce((a, o) => (o.section === 'expense' && s.status[o.id]?.state === 'done' && s.status[o.id]?.at === t ? a + (s.status[o.id]?.amount ?? o.amount) : a), 0);
   const guessCount = items.filter((i) => i.dateIsGuess).length;
-  const state: 'ok' | 'warn' | 'bad' = safe < 0 ? 'bad' : short ? 'warn' : 'ok';
-  const statusText = safe < 0 ? 'Đang thiếu' : short ? 'Cần tiết chế' : 'An toàn';
 
   const until = addDays(t, 7);
   const upcoming = v.occ
@@ -98,27 +96,18 @@ export function TodayTab(p: Props) {
 
       <section class="hero" aria-labelledby="today-h">
         <div class="hero-label">
-          <span class={'dot' + (state === 'bad' ? ' bad' : state === 'warn' ? ' warn' : '')} aria-hidden="true" />
           <h1 id="today-h" style={{ margin: 0, font: 'inherit' }}>
-            Tiêu được hôm nay
+            Đã tiêu hôm nay
           </h1>
-          <span class="sr-only">, {statusText}</span>
         </div>
-        <p class={'hero-num' + (safe < 0 ? ' neg' : '')} aria-label={speakVnd(safe)}>
-          {(safe < 0 ? '−' : '') + toK(safe)}
+        <p class="hero-num" aria-label={speakVnd(spentToday)}>
+          {toK(spentToday)}
           <span class="unit">k</span>
         </p>
-        <div class="hero-meta">
-          {safe < 0 ? <span class="red">Thiếu {fmtK(-safe)} cho khoản đến hạn.</span> : <span>Đã trừ {fmtK(reserved)} cho khoản đến hạn.</span>}
-        </div>
         <div class="hero-meta">
           <button onClick={p.onReconcile} aria-label={`Số dư hiện tại ${speakVnd(s.balance)}. Đối soát`}>
             Số dư: <span class="num">{fmtK(s.balance)}</span>
           </button>
-          <span aria-hidden="true">·</span>
-          <span>
-            Mức giữ lại: <span class="num">{fmtK(floor)}</span>
-          </span>
         </div>
         <div class="hero-actions">
           <button class="btn gray" onClick={p.onQuick}>
@@ -137,51 +126,11 @@ export function TodayTab(p: Props) {
               <IconCard />
             </span>
             <div class="body">
-              Nhập số dư thật để tính tiền tiêu được.
+              Nhập số dư thật trong ví để số dư trong app luôn khớp.
               <br />
               <button class="act" onClick={p.onReconcile}>
                 Nhập số dư →
               </button>
-            </div>
-          </div>
-        )}
-        {(late || short) && (
-          <div class="strip red" role="status">
-            <span class="ic">
-              <IconWarn />
-            </span>
-            <div class="body">
-              {late && (
-                <>
-                  Chưa thấy tiền {late.label.toLowerCase()} (thường về {dayNum(late.expected)}–{dayNum(late.latest)}).{' '}
-                </>
-              )}
-              {short && (
-                <>
-                  Ngày {ddmm(short.date)} dự kiến còn <span class="num">{fmtK(short.lowest)}</span> (dưới mức {fmtK(floor)}).
-                </>
-              )}
-              {short && (
-                <>
-                  <br />
-                  <button class="act" onClick={p.onDeficit}>
-                    Xem cách gỡ →
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-        {v.autopay && (
-          <div class="strip" role="status">
-            <span class="ic" style={{ color: 'var(--tint)' }}>
-              <IconCard />
-            </span>
-            <div class="body">
-              Thẻ sẽ tự trừ <span class="num">{fmtK(v.autopay.total)}</span> trước {ddmm(addDays(t, 3))}
-              {v.autopay.fxBuffer > 0 && <span class="l2"> (gồm {fmtK(v.autopay.fxBuffer)} đệm tỷ giá)</span>}:{' '}
-              {v.autopay.lines.map((l) => l.occ.label).join(', ')}.
-              {v.autopay.shortBy > 0 && <span class="red"> Còn thiếu {fmtK(v.autopay.shortBy)}.</span>}
             </div>
           </div>
         )}
