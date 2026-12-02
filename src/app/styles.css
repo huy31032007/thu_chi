@@ -2171,5 +2171,7 @@ html { overflow-x: clip; }
 .pay-history ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.875rem; animation: dd-in 0.2s ease-out both; }
 .pay-history li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .pay-history li .l2 { width: 3rem; }
-.pay-history .grow { flex: 1; }
+.pay-history .grow { flex: 1; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.pay-note-btn { font-size: 0.8125rem; color: var(--label-2); text-align: left; min-height: 28px; }
+.pay-note-input { width: 100%; font: inherit; font-size: 0.8125rem; }
 .pay-sum .row { min-height: 44px; }

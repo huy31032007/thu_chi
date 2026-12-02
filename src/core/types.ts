@@ -136,6 +136,8 @@ export interface QuickExpense {
   /** Lần nộp học phí của khoản theo buổi "nộp sau": id khoản và các buổi (SessionLog.id) được trả. */
   readonly paysItemId?: string;
   readonly sessionIds?: readonly string[];
+  /** Ghi chú của lần nộp học phí, vd "nộp cho tháng 10, tháng 11". */
+  readonly note?: string;
 }
 
 /** Đối soát: số dư app chỉnh cho khớp số dư thật. */

@@ -3,7 +3,7 @@ import { applySessions, foldTuitionStatus, paysNextMonth, unpaidSessionsMap } fr
 import { buildJournal } from '../src/core/journal';
 import { emptyState, migrate } from '../src/app/migrate';
 import { effectiveItems, monthExpenseTxns, paidOf } from '../src/app/derive';
-import { addSession, applyRemoteState, copyFromMonth, deleteEntry, getState, payTuition, removeSession, tuitionPayments } from '../src/app/state';
+import { addSession, applyRemoteState, copyFromMonth, deleteEntry, getState, payTuition, removeSession, setPaymentNote, tuitionPayments } from '../src/app/state';
 import type { PlanItem } from '../src/core/types';
 
 const K = 1000;
@@ -22,6 +22,17 @@ describe('học phí theo chu kỳ nộp (học trước, trả sau)', () => {
     expect(paysNextMonth(hoc({ payNextMonth: false }))).toBe(true);
     expect(paysNextMonth(hoc({ section: 'income' }))).toBe(false);
     expect(applySessions([hoc()], { hoc: 2 }, { hoc: 9 })[0].amount).toBe(9 * 275 * K);
+  });
+
+  it('ghi chú lần nộp: lưu khi nộp, sửa và xoá được; không ảnh hưởng số tiền', () => {
+    for (let i = 0; i < 2; i++) addSession('hoc', 'Học tiếng Trung', '2026-11', '2026-11-20');
+    payTuition('hoc', '2026-11', '2026-11-25', undefined, '  nộp cho tháng 10, tháng 11 ');
+    const [p] = tuitionPayments(getState(), 'hoc');
+    expect(p.note).toBe('nộp cho tháng 10, tháng 11');
+    setPaymentNote(p.id, 'chuyển khoản');
+    expect(tuitionPayments(getState(), 'hoc')[0]).toMatchObject({ note: 'chuyển khoản', amount: 550 * K });
+    setPaymentNote(p.id, '   ');
+    expect('note' in tuitionPayments(getState(), 'hoc')[0]).toBe(false);
   });
 
   it('nộp có xác nhận: ghi 1 khoản chi ngày nộp, số buổi về 0, lưu lịch sử; buổi mới đếm lại từ 0', () => {

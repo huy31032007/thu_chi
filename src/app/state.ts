@@ -1074,7 +1074,7 @@ export function deleteBudget(m: MonthId, tagId: string) {
  * Nộp học phí của khoản theo buổi "nộp sau": ghi một khoản chi (ngày t) gồm mọi buổi chưa nộp → số buổi về 0.
  * Khoản chi này nằm trong lịch sử nộp của khoản, Sổ thu chi, Chi đã trả và Ngân sách (theo nhãn của khoản).
  */
-export function payTuition(itemId: string, m: MonthId, t: ISODate, upTo?: number): { ok: true; amount: number; count: number } | { ok: false; message: string } {
+export function payTuition(itemId: string, m: MonthId, t: ISODate, upTo?: number, note?: string): { ok: true; amount: number; count: number } | { ok: false; message: string } {
   const it = findItem(m, itemId);
   if (!it || !paysNextMonth(it)) return { ok: false, message: 'Không tìm thấy khoản học phí' };
   // Nộp các buổi cũ trước; `upTo` = số buổi muốn nộp lần này (mặc định tất cả).
@@ -1103,9 +1103,23 @@ export function payTuition(itemId: string, m: MonthId, t: ISODate, upTo?: number
     ...(it.groupId ? { groupId: it.groupId } : {}),
     paysItemId: itemId,
     sessionIds: logs.map((l) => l.id),
+    ...(note?.trim() ? { note: note.trim().slice(0, 200) } : {}),
   };
   commit(`Đã nộp học phí ${it.label}: ${count} buổi.`, (st) => addEntry(st, e));
   return { ok: true, amount, count };
+}
+
+/** Sửa ghi chú của một lần nộp học phí (rỗng = xoá ghi chú). */
+export function setPaymentNote(id: string, note: string) {
+  const text = note.trim().slice(0, 200);
+  commit('Đã lưu ghi chú lần nộp.', (st) => ({
+    ...st,
+    ledger: st.ledger.map((e) => {
+      if (e.id !== id || e.kind !== 'expense' || !e.paysItemId) return e;
+      const { note: _old, ...rest } = e;
+      return text ? { ...rest, note: text } : rest;
+    }),
+  }));
 }
 
 /** Các lần nộp học phí của một khoản, mới nhất trước. */
