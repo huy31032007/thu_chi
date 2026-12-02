@@ -155,34 +155,36 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
 
           {outside.total > 0 && (
             <article class="card budget-card budget-outside">
-              <button class="budget-open" aria-expanded={!!open.__out} onClick={() => toggle('__out')}>
-                <span class={'folder-chev' + (open.__out ? ' open' : '')} aria-hidden="true">
-                  <IconChevron size={16} />
-                </span>
-                <span class="budget-name">Chi ngoài ngân sách</span>
+              <div class="budget-top">
+                <span class="budget-name">Chưa đặt hạn mức</span>
                 <span class="num" style={{ marginLeft: 'auto', fontWeight: 700 }}>
                   {fmtK(outside.total)}
                 </span>
+              </div>
+              <p class="budget-foot">Khoản chi thuộc các nhãn chưa có ngân sách tháng {monthNum(month)}. Đặt hạn mức để theo dõi riêng.</p>
+              <div class="outside-list">
+                {outside.byTag.map((o) => (
+                  <div class="outside-row" key={o.tagId || '__none'}>
+                    <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
+                    <span class="grow">
+                      {nameOf(o.tagId)} <span class="l2">· {o.count} khoản</span>
+                    </span>
+                    <span class="num">{fmtK(o.amount)}</span>
+                    {o.tagId && s.tags.some((x) => x.id === o.tagId) && (
+                      <button class="text-btn" onClick={() => setSheet({ mode: 'new', tagId: o.tagId })}>
+                        Đặt hạn mức
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button class="text-btn outside-more" aria-expanded={!!open.__out} onClick={() => toggle('__out')}>
+                <span class={'folder-chev' + (open.__out ? ' open' : '')} aria-hidden="true">
+                  <IconChevron size={14} />
+                </span>
+                {open.__out ? 'Ẩn các khoản' : `Xem ${outside.txns.length} khoản`}
               </button>
-              {open.__out && (
-                <div class="outside-list">
-                  {outside.byTag.map((o) => (
-                    <div class="outside-row" key={o.tagId || '__none'}>
-                      <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
-                      <span class="grow">
-                        {nameOf(o.tagId)} <span class="l2">· {o.count} khoản</span>
-                      </span>
-                      <span class="num">{fmtK(o.amount)}</span>
-                      {o.tagId && (
-                        <button class="text-btn" onClick={() => setSheet({ mode: 'new', tagId: o.tagId })}>
-                          Đặt hạn mức
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <TxnList txns={outside.txns} empty="" />
-                </div>
-              )}
+              {open.__out && <TxnList txns={outside.txns} empty="" />}
             </article>
           )}
         </section>

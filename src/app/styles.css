@@ -2165,3 +2165,4 @@ html { overflow-x: clip; }
   .cell-amt { font-size: 0.625rem; }
   .summary-card.glass-panel { max-width: none; }
 }
+.outside-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: 0.8125rem; }

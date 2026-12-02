@@ -215,12 +215,14 @@ export function monthExpenseTxns(s: AppState, m: MonthId): SpendTxn[] {
   return memo(s, `txn:${m}`, () => {
     const groups = groupsOrDefault(s.months[m]?.groups);
     const out: SpendTxn[] = [];
+    // Nhãn Giáo dục đã bị xoá thì không gán ngầm nữa (tránh nhãn "ma" không đặt được hạn mức).
+    const hasEdu = s.tags.some((t) => t.id === EDU_TAG_ID);
     for (const it of effectiveItems(s, m)) {
       if (it.section !== 'expense') continue;
       const amount = paidOfItem(s, m, it.id);
       if (amount <= 0) continue;
       const tags = [...(it.tags ?? [])];
-      if (!tags.includes(EDU_TAG_ID) && matchesTag(it, groups, 'edu')) tags.push(EDU_TAG_ID);
+      if (!tags.includes(EDU_TAG_ID) && hasEdu && matchesTag(it, groups, 'edu')) tags.push(EDU_TAG_ID);
       out.push({ id: `plan:${it.id}`, label: it.label, amount, source: 'plan', tags });
     }
     for (const e of s.ledger) {
