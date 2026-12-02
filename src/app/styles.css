@@ -1891,10 +1891,13 @@ h1[tabindex='-1']:focus {
 .nhan-chip button:focus-visible, .nhan-plus:focus-visible { outline: 2px solid var(--tint); }
 .nhan-plus { min-height: 32px; padding: 0 10px; border: 1px dashed var(--label-3); background: none; border-radius: 999px; font-size: 0.8125rem; color: var(--label-2); }
 
-.chip-group { position: relative; display: inline-flex; }
-.chip-x, .nhan-chip button { position: absolute; top: -7px; right: -5px; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); color: var(--label-2); font-size: 0.75rem; line-height: 1; display: grid; place-items: center; }
-.chip-x::after, .nhan-chip button::after { content: ''; position: absolute; inset: -12px; }
+.chip-group { display: inline-flex; align-items: center; gap: 2px; }
+/* Nút × nằm ngay trong luồng (không absolute): thân 24x24, vùng chạm không đè lên chip hay phần tử bên cạnh. */
+.chip-x, .nhan-chip button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--label-2); font-size: 1rem; line-height: 1; display: grid; place-items: center; }
+.chip-x:hover, .nhan-chip button:hover { background: color-mix(in srgb, var(--label) 10%, transparent); }
+.nhan-chip { padding-right: 3px; gap: 2px; }
 .chip-x:focus-visible, .nhan-chip button:focus-visible { outline: 2px solid var(--tint); }
+.quick-row + .item-nhan { padding-left: 16px; }
 .item-nhan { padding-top: 6px; }
 .cell-amt { font-size: 0.625rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cell-amt.neg { color: var(--red-ink); }

@@ -95,7 +95,9 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
     if (e2) return setErr(e2);
     const pending = cleanTagName(newTag);
     const finalNames = pending && !hasName(pending) ? [...names, pending] : names;
-    if (finalNames.length || item.tags?.length) setItemTags(month, item.id, finalNames);
+    const before = new Set(item.tags ?? []);
+    const after = new Set(finalNames.map(tagIdOf));
+    if (before.size !== after.size || [...after].some((id) => !before.has(id))) setItemTags(month, item.id, finalNames);
     onClose();
   };
 

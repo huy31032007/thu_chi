@@ -2,6 +2,7 @@
 
 import type { StatusMap } from './cashflow';
 import type { ISODate, MonthId } from './dates';
+import { planLookup } from './entries';
 import type { LedgerEntry, PlanItem } from './types';
 
 export interface JournalRow {
@@ -26,6 +27,7 @@ export interface JournalInput {
 /** Mọi lần tiền thật vào/ra trong tháng, theo ngày tăng dần (cùng ngày giữ thứ tự ghi). */
 export function buildJournal(i: JournalInput): JournalRow[] {
   const rows: JournalRow[] = [];
+  const itemIn = planLookup(i.months);
   for (const e of i.ledger) {
     if (!e.date.startsWith(i.month)) continue;
     switch (e.kind) {
@@ -50,7 +52,7 @@ export function buildJournal(i: JournalInput): JournalRow[] {
     if (st?.state !== 'done' || typeof st.amount !== 'number' || !st.at || !st.at.startsWith(i.month)) continue;
     const parts = occId.split(':'); // `${tháng}:${khoản}:${chỉ số}`
     if (parts.length < 3) continue;
-    const it = i.months[parts[0]]?.items.find((x) => x.id === parts.slice(1, -1).join(':'));
+    const it = itemIn(parts[0], parts.slice(1, -1).join(':'));
     if (!it || (it.section !== 'income' && it.section !== 'expense')) continue;
     rows.push({
       id: `st:${occId}`,

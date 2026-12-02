@@ -48,6 +48,8 @@ export interface Settings {
   bareUnit: number;
   /** Đã tạo sẵn nhãn "Giáo dục" (một lần; xoá rồi thì không tạo lại). */
   eduSeeded?: boolean;
+  /** Người dùng đã xoá nhãn Giáo dục mặc định: không tạo lại / không để đồng bộ làm sống lại. */
+  eduDeleted?: boolean;
   aliases: Aliases;
   cutOrder: CutKey[];
   /** Thời điểm sao lưu gần nhất (ISO timestamp). */
@@ -671,8 +673,8 @@ export function migrate(raw: unknown): AppState {
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
     sessions: objs<SessionLog>(r.sessions),
     entries: objs<ItemEntry>(r.entries),
-    tags: objs<Tag>(r.tags),
-    analyses: objs<MonthAnalysis>(r.analyses),
+    tags: objs<Tag>(r.tags).filter((t) => typeof t.id === 'string' && typeof t.name === 'string'),
+    analyses: objs<MonthAnalysis>(r.analyses).filter((a) => typeof a.id === 'string' && typeof a.monthId === 'string' && typeof a.text === 'string'),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

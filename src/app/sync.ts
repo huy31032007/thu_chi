@@ -85,11 +85,30 @@ function merge3Num(b: number, l: number, r: number, additive: boolean): number {
  * rồi tính lại số dư = phần dư ngoài thao tác (gộp ba chiều, cộng dồn) + ảnh hưởng của các thao tác đã gộp.
  * Trước đó buổi con ↔ bút toán `ent:*` được khớp lại (repairEntries) để tiền luôn đúng với buổi.
  */
+const EDU_TAG_ID = 'tag:giao-duc';
+
+/** Nhãn Giáo dục đã bị xoá ở một máy: không để máy kia làm sống lại (gỡ khỏi danh sách, khoản và chi nhanh). */
+function dropEduTag(s: AppState): AppState {
+  const strip = <T extends { tags?: readonly string[] }>(x: T): T => {
+    if (!x.tags?.includes(EDU_TAG_ID)) return x;
+    const rest = x.tags.filter((t) => t !== EDU_TAG_ID);
+    const { tags: _t, ...others } = x;
+    return (rest.length ? { ...others, tags: rest } : others) as T;
+  };
+  return {
+    ...s,
+    tags: s.tags.filter((t) => t.id !== EDU_TAG_ID),
+    months: Object.fromEntries(Object.entries(s.months).map(([k, md]) => [k, { ...md, items: md.items.map(strip) }])),
+    ledger: s.ledger.map((e) => (e.kind === 'expense' ? strip(e) : e)),
+  };
+}
+
 export function mergeStates(base: AppState | null, local: AppState, remote: AppState): AppState {
   if (!base) return remote;
   // Buổi con ↔ bút toán `ent:*` khớp lại TRƯỚC khi tính số dư từ các bút toán. Dấu "đã nhận cả tháng" của khoản mà máy kia
   // vừa thêm buổi con → chuyển thành một buổi đã nhận (không đổi số dư, không bị ẩn rồi thu lần hai).
-  const merged = repairEntries(foldMonthStatus(merge3(base, local, remote, { prefer: 'local' })));
+  let merged = repairEntries(foldMonthStatus(merge3(base, local, remote, { prefer: 'local' })));
+  if (merged.settings.eduDeleted) merged = dropEduTag(merged);
 
   const [ob, ol, or, om] = [base, local, remote, merged].map(moneyFromOps);
   const restBalance = merge3Num(base.balance - ob.balance, local.balance - ol.balance, remote.balance - or.balance, true);

@@ -14,6 +14,7 @@ const fold = (s: string) =>
 /** Tên nhãn gọn: bỏ # đầu, giữ dấu cách đơn, tối đa 24 ký tự. Rỗng nếu không còn gì. */
 export function cleanTagName(raw: string): string {
   return raw
+    .normalize('NFC')
     .trim()
     .replace(/^#+/, '')
     .replace(/[^\p{L}\p{N}_\s-]/gu, '')
@@ -33,6 +34,7 @@ export function makeTag(raw: string): Tag | null {
 export function extractTags(text: string): { clean: string; names: string[] } {
   const names: string[] = [];
   const clean = text
+    .normalize('NFC')
     .replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_m, sp: string, w: string) => {
       const n = cleanTagName(w);
       if (n && !names.some((x) => tagIdOf(x) === tagIdOf(n))) names.push(n);

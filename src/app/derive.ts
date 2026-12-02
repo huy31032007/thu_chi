@@ -181,17 +181,23 @@ export function deficitReport(s: AppState, t: ISODate): DeficitReport {
   });
 }
 
-/** Tổng tiền đã chi (section=expense) hoặc đã nhận (income) trong tháng, theo các dấu đã đánh dấu. */
-export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): number {
-  const secOf = new Map(effectiveItems(s, m).map((i) => [i.id, i.section]));
+/** Tiền đã chi / đã nhận của một khoản trong tháng: các dấu `m:id:<n>` đã tích, cộng buổi đã nhận nếu là khoản thu. */
+export function paidOfItem(s: AppState, m: MonthId, itemId: string): number {
+  const prefix = `${m}:${itemId}:`;
   let sum = 0;
   for (const [k, st] of Object.entries(s.status)) {
-    if (!k.startsWith(m + ':') || st?.state !== 'done' || typeof st.amount !== 'number') continue;
-    const parts = k.split(':');
-    if (secOf.get(parts.slice(1, -1).join(':')) === section) sum += st.amount;
+    if (!k.startsWith(prefix) || st?.state !== 'done' || typeof st.amount !== 'number') continue;
+    if (/^\d+$/.test(k.slice(prefix.length))) sum += st.amount;
   }
-  // Buổi con đã nhận của khoản thu cũng là tiền đã nhận.
-  if (section === 'income') for (const e of s.entries) if (e.monthId === m && e.received) sum += e.amount;
+  const it = effectiveItems(s, m).find((i) => i.id === itemId);
+  if (it?.section === 'income') for (const e of s.entries) if (e.monthId === m && e.itemId === itemId && e.received) sum += e.amount;
+  return sum;
+}
+
+/** Tổng tiền đã chi (section=expense) hoặc đã nhận (income) trong tháng, theo các dấu đã đánh dấu. */
+export function paidOf(s: AppState, m: MonthId, section: 'income' | 'expense'): number {
+  let sum = 0;
+  for (const it of effectiveItems(s, m)) if (it.section === section) sum += paidOfItem(s, m, it.id);
   // Chi nhanh cũng là tiền đã chi.
   if (section === 'expense') for (const e of s.ledger) if (e.kind === 'expense' && e.monthId === m) sum += e.amount;
   return sum;

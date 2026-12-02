@@ -4,11 +4,11 @@ import { fmtK } from '../core/money';
 import { groupIdOf } from '../core/plan';
 import { DEFAULT_VIEW, isFiltered, SORT_LABELS, tagCounts, viewItems, type PlanViewOptions, type SortMode, type TagFilter } from '../core/planView';
 import type { PlanGroup, PlanItem } from '../core/types';
-import { addTag, deleteEntry, deleteTag, setItemTags } from '../app/state';
+import { addTag, deleteEntry, deleteTag, setItemTags, setQuickTags } from '../app/state';
 import { ItemTagsSheet } from './ItemTagsSheet';
 import { GROUP_EXPENSE_EXTRA } from '../core/plan';
 import type { QuickExpense } from '../core/types';
-import { effectiveItems, paidOf, summaryOf } from '../app/derive';
+import { effectiveItems, paidOf, paidOfItem, summaryOf } from '../app/derive';
 import { ExpenseRow } from './ExpenseRow';
 import { addGroup, addItem, addLine, copyFromMonth, deleteGroup, deleteItem, monthGroups, parseAmount, renameGroup, type AppState } from '../app/state';
 import { IconChevron, IconFolder, IconPencil, IconPlus, IconTrash, NoteNum, Sheet, SheetTop } from './common';
@@ -209,7 +209,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   for (const tg of s.tags) counts[tg.id] = (counts[tg.id] ?? 0) + s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month && e.tags?.includes(tg.id)).length;
   counts.all += s.ledger.filter((e) => e.kind === 'expense' && e.monthId === month).length;
   const [manageTags, setManageTags] = useState(false);
-  const [tagSheet, setTagSheet] = useState<string | null>(null);
+  const [tagSheet, setTagSheet] = useState<{ kind: 'item' | 'quick'; id: string } | null>(null);
   const [newTag, setNewTag] = useState('');
   let shownTotal = 0;
 
@@ -218,7 +218,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const closed = s.closedMonths[month];
   const itemsOf = (g: PlanGroup) => viewItems(items.filter((i) => groupIdOf(i, groups) === g.id), groups, view);
   const allOf = (g: PlanGroup) => items.filter((i) => groupIdOf(i, groups) === g.id).length;
-  const total = (xs: PlanItem[]) => xs.reduce((a, i) => a + i.amount, 0);
+  const paidSum = (xs: PlanItem[]) => xs.reduce((a, i) => a + paidOfItem(s, month, i.id), 0);
 
   const line = (it: PlanItem, right?: preact.ComponentChildren, sub?: string, deletable = false) => {
     const row = (
@@ -254,38 +254,29 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
   const expGroups = groups.filter((g) => g.section === 'expense');
   const fallbackGroup = (expGroups.find((g) => g.id === GROUP_EXPENSE_EXTRA) ?? expGroups[0])?.id;
   const monthQuick = s.ledger.filter((e): e is QuickExpense => e.kind === 'expense' && e.monthId === month);
+  const allQuickOf = (g: PlanGroup): QuickExpense[] => monthQuick.filter((e) => (expGroups.some((x) => x.id === e.groupId) ? e.groupId === g.id : g.id === fallbackGroup));
   const quickOf = (g: PlanGroup): QuickExpense[] =>
-    monthQuick
-      .filter((e) => (expGroups.some((x) => x.id === e.groupId) ? e.groupId === g.id : g.id === fallbackGroup))
+    allQuickOf(g)
       .filter((e) => view.tag === 'all' || (view.tag.startsWith('tag:') && !!e.tags?.includes(view.tag)));
   const quickSum = (qs: QuickExpense[]) => qs.reduce((a, e) => a + e.amount, 0);
-  const allQuickSum = quickSum(monthQuick);
   const nameOf = (id: string) => s.tags.find((x) => x.id === id)?.name ?? id.replace(/^tag:/, '');
-  const nhanLine = (it: PlanItem) => (
+  const nhanRow = (label: string, tags: readonly string[], remove: (names: string[]) => void, open: () => void) => (
     <div class="item-nhan">
-      {(it.tags ?? []).map((id) => (
+      {tags.map((id) => (
         <span class="nhan-chip" key={id}>
           {nameOf(id)}
-          <button
-            type="button"
-            aria-label={`Gỡ nhãn ${nameOf(id)} khỏi ${it.label}`}
-            onClick={() =>
-              setItemTags(
-                month,
-                it.id,
-                (it.tags ?? []).filter((x) => x !== id).map(nameOf),
-              )
-            }
-          >
+          <button type="button" aria-label={`Gỡ nhãn ${nameOf(id)} khỏi ${label}`} onClick={() => remove(tags.filter((x) => x !== id).map(nameOf))}>
             ×
           </button>
         </span>
       ))}
-      <button type="button" class="nhan-plus" onClick={() => setTagSheet(it.id)}>
+      <button type="button" class="nhan-plus" onClick={open}>
         + Nhãn
       </button>
     </div>
   );
+  const nhanLine = (it: PlanItem) => nhanRow(it.label, it.tags ?? [], (names) => setItemTags(month, it.id, names), () => setTagSheet({ kind: 'item', id: it.id }));
+  const quickNhan = (e: QuickExpense) => nhanRow(e.label, e.tags ?? [], (names) => setQuickTags(e.id, names), () => setTagSheet({ kind: 'quick', id: e.id }));
 
   const sectionBlock = (section: 'income' | 'expense') => {
     const gs = groups.filter((g) => g.section === section);
@@ -308,7 +299,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             <span>{section === 'income' ? 'Khoản thu' : 'Khoản chi'}</span>
           </button>
           <span class={'section-total ' + section}>
-            <NoteNum v={section === 'income' ? sum.income : sum.expense + allQuickSum} class="num" />k
+            <NoteNum v={section === 'income' ? paidOf(s, month, 'income') : paidOf(s, month, 'expense')} class="num" />k
           </span>
         </h2>
         {!secClosed && gs.map((g) => {
@@ -328,7 +319,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                   <span class="folder-body">
                     <span class="folder-name">{g.name}</span>
                     <span class="folder-meta">
-                      {filtered ? `${xs.length + qs.length}/${allOf(g) + qs.length}` : xs.length + qs.length} khoản · <NoteNum v={total(xs) + quickSum(qs)} class="math" />k
+                      {filtered ? `${xs.length + qs.length}/${allOf(g) + allQuickOf(g).length}` : xs.length + qs.length} khoản · <NoteNum v={paidSum(xs) + quickSum(qs)} class="math" />k
                     </span>
                   </span>
                   <span class={'folder-chev' + (open ? ' open' : '')} aria-hidden="true">
@@ -375,17 +366,13 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                     ),
                   )}
                   {qs.map((e) => (
-                    <div class="row-wrap item-row quick-row" key={e.id}>
+                    <div key={e.id}>
+                    <div class="row-wrap item-row quick-row">
                       <div class="row">
                         <span class="grow">
                           <span class="t">
                             {e.label}
                             <span class="tag">chi nhanh</span>
-                            {(e.tags ?? []).map((id) => (
-                              <span class="tag nhan" key={id}>
-                                {nameOf(id)}
-                              </span>
-                            ))}
                           </span>
                           <span class="s">{ddmm(e.date)}</span>
                         </span>
@@ -397,6 +384,8 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                       <button class="row-del" aria-label={`Xoá ${e.label} ${fmtK(e.amount)}`} onClick={() => deleteEntry(e.id)}>
                         <IconTrash />
                       </button>
+                    </div>
+                    {quickNhan(e)}
                     </div>
                   ))}
                   {!filtered && <GroupAdder month={month} group={g} />}
@@ -556,7 +545,10 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                   <span class="t">{tg.name}</span>
                   <span class="s">{counts[tg.id] ?? 0} khoản trong tháng này</span>
                 </span>
-                <button class="row-del" aria-label={`Xoá nhãn ${tg.name}`} onClick={() => deleteTag(tg.id)}>
+                <button class="row-del" aria-label={`Xoá nhãn ${tg.name}`} onClick={() => {
+                    if (view.tag === tg.id) setView((v) => ({ ...v, tag: 'all' }));
+                    deleteTag(tg.id);
+                  }}>
                   <IconTrash />
                 </button>
               </div>
@@ -565,7 +557,15 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
         </Sheet>
       )}
 
-      {tagSheet && <ItemTagsSheet s={s} month={month} item={items.find((i) => i.id === tagSheet)} onClose={() => setTagSheet(null)} />}
+      {tagSheet && (() => {
+        const close = () => setTagSheet(null);
+        if (tagSheet.kind === 'item') {
+          const it = items.find((i) => i.id === tagSheet.id);
+          return it ? <ItemTagsSheet s={s} title={`Nhãn: ${it.label}`} current={it.tags ?? []} onChange={(names) => setItemTags(month, it.id, names)} onClose={close} /> : null;
+        }
+        const q = monthQuick.find((e) => e.id === tagSheet.id);
+        return q ? <ItemTagsSheet s={s} title={`Nhãn: ${q.label}`} current={q.tags ?? []} onChange={(names) => setQuickTags(q.id, names)} onClose={close} /> : null;
+      })()}
 
       {sectionBlock('income')}
       {sectionBlock('expense')}

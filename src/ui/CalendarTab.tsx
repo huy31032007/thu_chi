@@ -25,10 +25,17 @@ interface DayRow {
   late: boolean;
 }
 
+// Nhớ đóng/mở các mục giữa các lần đổi tab.
+let closedMemo: Record<string, boolean> = {};
+
 export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay, onAnalysis }: Props) {
   const mode: Mode = 'normal';
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const toggleSec = (k: string) => setClosed((c) => ({ ...c, [k]: !c[k] }));
+  const [closed, setClosed] = useState<Record<string, boolean>>(closedMemo);
+  const toggleSec = (k: string) =>
+    setClosed((c) => {
+      closedMemo = { ...c, [k]: !c[k] };
+      return closedMemo;
+    });
   const month: MonthId = selected.slice(0, 7);
   const n = daysInMonth(month);
   const horizon = Math.min(130, Math.max(HORIZON_DAYS, diffDays(lastDayOf(month), t) + 1));
@@ -62,6 +69,8 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
   while (cells.length % 7) cells.push(null);
 
   const sel = rowsFor(selected);
+  const shownOcc = new Set(sel.map((r) => r.occ.id));
+  const extra = journal.filter((r) => r.date === selected && !(r.id.startsWith('st:') && shownOcc.has(r.id.slice(3))));
   const thisMonth = t.slice(0, 7);
 
   return (
@@ -114,7 +123,8 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
                 `${dayNum(c)} tháng ${monthNum(month)}` +
                 (c === t ? ', hôm nay' : '') +
                 (ins ? ', có tiền vào' : '') +
-                (outs ? ', có tiền ra' : '');
+                (outs ? ', có tiền ra' : '') +
+                ((netByDay.get(c) ?? 0) !== 0 ? `, chênh lệch ${(netByDay.get(c) ?? 0) < 0 ? 'âm ' : 'dương '}${fmtK(Math.abs(netByDay.get(c) ?? 0))}` : '');
               return (
                 <button key={c} class={cls} aria-pressed={c === selected} aria-label={aria} onClick={() => onSelect(c)}>
                   <span class="cell-n">{dayNum(c)}</span>
@@ -143,7 +153,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
           </span>
         </h2>
         <div class="card" style={{ ['--inset' as string]: '54px' }}>
-          {sel.length === 0 && <div class="row l2">Không có khoản nào</div>}
+          {sel.length === 0 && extra.length === 0 && <div class="row l2">Không có khoản nào</div>}
           {sel.map((r) => {
             const inflow = r.signed > 0;
             return (
@@ -172,6 +182,15 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               </div>
             );
           })}
+          {extra.map((r) => (
+            <div class="row" key={r.id}>
+              <span class="grow">
+                <span class="t">{r.label}</span>
+                <span class="s">{r.note ?? (r.thu > 0 ? 'Tiền vào' : 'Tiền ra')}</span>
+              </span>
+              <Money v={r.thu > 0 ? r.thu : -r.chi} sign class={'amt' + (r.thu > 0 ? ' green' : '')} />
+            </div>
+          ))}
           <button class="row" style={{ color: 'var(--tint)' }} onClick={() => onAddOnDay(selected)}>
             <IconPlus />
             <span class="grow">Thêm khoản ngày này</span>

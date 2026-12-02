@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { planLookup } from '../core/entries';
 import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
 import { fmtK, speakVnd, toK } from '../core/money';
@@ -71,9 +72,15 @@ export function TodayTab(p: Props) {
 
   const v = todayView(s, t);
   // Đã tiêu hôm nay = chi nhanh ghi hôm nay + khoản chi cố định đánh dấu đã trả hôm nay.
+  const itemIn = planLookup(s.months);
   const spentToday =
     s.ledger.reduce((a, e) => (e.kind === 'expense' && e.date === t ? a + e.amount : a), 0) +
-    v.occ.reduce((a, o) => (o.section === 'expense' && s.status[o.id]?.state === 'done' && s.status[o.id]?.at === t ? a + (s.status[o.id]?.amount ?? o.amount) : a), 0);
+    Object.entries(s.status).reduce((a, [occId, st]) => {
+      if (st?.state !== 'done' || st.at !== t || typeof st.amount !== 'number' || !Number.isFinite(st.amount)) return a;
+      const parts = occId.split(':'); // `${tháng}:${khoản}:${chỉ số}`
+      const sec = parts.length >= 3 ? itemIn(parts[0], parts.slice(1, -1).join(':'))?.section : undefined;
+      return sec === 'expense' ? a + st.amount : a;
+    }, 0);
   const guessCount = items.filter((i) => i.dateIsGuess).length;
 
   const until = addDays(t, 7);

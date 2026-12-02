@@ -20,16 +20,17 @@ function packInput(s: AppState, m: MonthId, t: ISODate): PackInput {
 }
 
 /** Bước 1: sao chép gói thông tin cho Claude. Bước 2: dán câu trả lời về → lưu vào thư mục phân tích của tháng. */
-export function AnalysisSheet({ s, t, month, onClose, onToast }: { s: AppState; t: ISODate; month: MonthId; onClose: () => void; onToast: (m: string) => void }) {
+export function AnalysisSheet({ s, t, month, onClose }: { s: AppState; t: ISODate; month: MonthId; onClose: () => void; onToast?: (m: string) => void }) {
   const saved = s.analyses.find((a) => a.monthId === month);
   const [text, setText] = useState(saved?.text ?? '');
   const [editing, setEditing] = useState(!saved);
+  const [status, setStatus] = useState('');
 
   const copyPack = async () => {
     const prevM = addMonths(month, -1);
     const prev = s.months[prevM] ? { month: prevM, stats: monthStats(packInput(s, prevM, t)) } : undefined;
     const pack = buildMonthPack(packInput(s, month, t), prev, saved);
-    onToast((await copyText(pack)) ? 'Đã sao chép. Dán vào Claude rồi chép câu trả lời về đây.' : 'Không sao chép được. Thử lại hoặc cấp quyền clipboard.');
+    setStatus((await copyText(pack)) ? 'Đã sao chép. Dán vào Claude rồi chép câu trả lời về đây.' : 'Không sao chép được. Thử lại hoặc cấp quyền clipboard.');
   };
 
   return (
@@ -41,6 +42,9 @@ export function AnalysisSheet({ s, t, month, onClose, onToast }: { s: AppState; 
           <button class="btn" onClick={copyPack}>
             Sao chép gói thông tin
           </button>
+          <p class="group-f" role="status">
+            {status}
+          </p>
           <p class="group-f">Gồm thu chi thực tế, tổng theo nhãn và thư mục, từng khoản chi, và lời nhờ phân tích. Dán vào Claude (app hoặc web).</p>
         </section>
         <section class="group">

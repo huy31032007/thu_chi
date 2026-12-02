@@ -18,7 +18,7 @@ import {
   reconcile,
   type AppState,
 } from '../app/state';
-import { cleanTagName, extractTags } from '../core/tags';
+import { cleanTagName, extractTags, tagIdOf } from '../core/tags';
 import { IconChevron, Money, parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 const opts = (s: AppState) => ({ bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
@@ -41,6 +41,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const [touched, setTouched] = useState(false);
   const [folder, setFolder] = useState('');
   const [newTag, setNewTag] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const p = text.trim() ? parseLine(extractTags(text).clean, opts(s)) : null;
 
@@ -55,16 +56,17 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const env = envs.find((e) => e.itemId === chosen);
   const folders = monthGroups(s, d.slice(0, 7)).filter((g) => g.section === 'expense');
   const folderSel = folder || (folders.find((g) => g.id === 'chi-them') ?? folders[0])?.id || '';
+  const addUnique = (list: string[], name: string): string[] => (name && !list.some((n) => tagIdOf(n) === tagIdOf(name)) ? [...list, name] : list);
   const addNewTag = () => {
     const n = cleanTagName(newTag);
-    if (n && !text.split(/\s+/).includes('#' + n.replace(/\s+/g, '-'))) setText((x) => `${x.trim()} #${n.replace(/\s+/g, '-')}`.trim());
+    if (n) setPicked((l) => addUnique(l, n));
     setNewTag('');
   };
   const recent = s.ledger.filter((e) => e.kind === 'expense' && e.monthId === d.slice(0, 7)).slice(-5).reverse();
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], folderSel || undefined);
+    const r = addQuickExpense(text, d, chosen || undefined, undefined, addUnique(picked, cleanTagName(newTag)), folderSel || undefined);
     if (!r.ok) return setErr(r.message);
     onClose();
   };
@@ -94,19 +96,19 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
             {err ?? (p ? (p.ok ? `${p.label} · ${p.isProduct ? `${fmtK(p.unitAmount)} × ${p.quantity} = ` : ''}${fmtK(p.amount)}` : p.message) : '')}
           </p>
         </div>
-        {s.tags.length > 0 && (
+        {(s.tags.length > 0 || picked.length > 0) && (
           <div class="chips" role="group" aria-label="Nhãn">
-            {s.tags.map((tg) => {
-              const on = text.split(/\s+/).includes('#' + tg.name);
+            {[...s.tags.map((tg) => tg.name), ...picked.filter((n) => !s.tags.some((tg) => tagIdOf(tg.name) === tagIdOf(n)))].map((name) => {
+              const on = picked.some((n) => tagIdOf(n) === tagIdOf(name));
               return (
                 <button
                   type="button"
                   class="chip"
-                  key={tg.id}
+                  key={tagIdOf(name)}
                   aria-pressed={on}
-                  onClick={() => setText((x) => (on ? x.split(/\s+/).filter((w) => w !== '#' + tg.name).join(' ') : `${x.trim()} #${tg.name}`.trim()))}
+                  onClick={() => setPicked((l) => (on ? l.filter((n) => tagIdOf(n) !== tagIdOf(name)) : addUnique(l, name)))}
                 >
-                  {tg.name}
+                  {name}
                 </button>
               );
             })}

@@ -58,10 +58,22 @@ export function monthStats(i: PackInput): MonthStats {
       tags: (it?.tags ?? []).map(tagName),
     });
   }
+  // Khoản chi không ngày (không có trong occurrences) nhưng đã chi: lấy từ dấu status `${tháng}:${khoản}:${k}`.
+  const occIds = new Set(i.occurrences.map((o) => o.id));
+  for (const [occId, st] of Object.entries(i.status)) {
+    if (occIds.has(occId) || st?.state !== 'done' || typeof st.amount !== 'number' || !occId.startsWith(i.month + ':')) continue;
+    const parts = occId.split(':');
+    if (parts.length < 3) continue;
+    const it = itemOf.get(parts.slice(1, -1).join(':'));
+    if (!it || it.section !== 'expense') continue;
+    lines.push({ date: st.at, label: it.label, amount: st.amount, source: 'kế hoạch', folder: folderOf(it), tags: (it.tags ?? []).map(tagName) });
+  }
+  const expFolders = i.groups.filter((g) => g.section === 'expense');
+  const defaultFolder = (expFolders.find((g) => g.id === 'chi-them') ?? expFolders[0])?.name;
   for (const e of i.ledger) {
     if (e.kind !== 'expense' || e.monthId !== i.month) continue;
     const q = e as QuickExpense;
-    lines.push({ date: q.date, label: q.label, amount: q.amount, source: 'chi nhanh', folder: i.groups.find((g) => g.id === q.groupId)?.name, tags: (q.tags ?? []).map(tagName) });
+    lines.push({ date: q.date, label: q.label, amount: q.amount, source: 'chi nhanh', folder: (q.groupId ? i.groups.find((g) => g.id === q.groupId)?.name : undefined) ?? defaultFolder, tags: (q.tags ?? []).map(tagName) });
   }
   lines.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 
