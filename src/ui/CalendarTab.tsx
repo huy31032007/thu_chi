@@ -4,6 +4,7 @@ import { addMonths, dateInMonth, daysInMonth, dayNum, diffDays, lastDayOf, month
 import { fmtK, speakVnd } from '../core/money';
 import { forecastDays, HORIZON_DAYS, monthOccurrences, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
+import { buildJournal, dailyNet, journalTotals } from '../core/journal';
 import { Check, IconChevron, IconPlus, Money, Segmented } from './common';
 import { Sparkline, type SparkPoint } from './Sparkline';
 
@@ -35,6 +36,9 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
   const days = forecastDays(s, t, mode, horizon);
   const byDate = new Map(days.map((d) => [d.date, d]));
   const monthOcc = monthOccurrences(s, month);
+  const journal = buildJournal({ month, ledger: s.ledger, status: s.status, months: s.months });
+  const jTotals = journalTotals(journal);
+  const netByDay = dailyNet(journal);
 
   const rowsFor = (date: ISODate): DayRow[] => {
     const rows: DayRow[] = [];
@@ -130,6 +134,17 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               </button>
             </div>
           )}
+          <div class="cal-month-sum">
+            <span>
+              Thu <b class="green">{fmtK(jTotals.thu)}</b>
+            </span>
+            <span>
+              Chi <b>{fmtK(jTotals.chi)}</b>
+            </span>
+            <span>
+              Chênh lệch <b class={jTotals.net < 0 ? 'red' : 'green'}>{(jTotals.net < 0 ? '−' : '') + fmtK(Math.abs(jTotals.net))}</b>
+            </span>
+          </div>
           <div class="cal-head" aria-hidden="true">
             {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
               <span key={d}>{d}</span>
@@ -152,6 +167,12 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               return (
                 <button key={c} class={cls} aria-pressed={c === selected} aria-label={aria} onClick={() => onSelect(c)}>
                   <span class="cell-n">{dayNum(c)}</span>
+                  {netByDay.has(c) && netByDay.get(c) !== 0 && (
+                    <span class={'cell-amt ' + ((netByDay.get(c) ?? 0) < 0 ? 'neg' : 'pos')} aria-hidden="true">
+                      {(netByDay.get(c) ?? 0) < 0 ? '−' : '+'}
+                      {fmtK(Math.abs(netByDay.get(c) ?? 0))}
+                    </span>
+                  )}
                   <span class="dots" aria-hidden="true">
                     {ins && <i class="in" />}
                     {outs && <i />}
@@ -217,6 +238,44 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
           </div>
         )}
         {!selDay && selected < t && <p class="group-f">Ngày đã qua: chỉ hiện các khoản, không có số dư dự phóng.</p>}
+      </section>
+      <section class="group" aria-label="Sổ thu chi">
+        <h2 class="group-h">Sổ thu chi tháng {monthNum(month)}</h2>
+        <div class="card ledger">
+          <div class="ledger-row ledger-head" aria-hidden="true">
+            <span>Ngày</span>
+            <span>Diễn giải</span>
+            <span class="r">Thu</span>
+            <span class="r">Chi</span>
+          </div>
+          {journal.length === 0 && <div class="row l2">Chưa có khoản thu chi nào trong tháng.</div>}
+          {journal.map((r) => (
+            <div class="ledger-row" key={r.id}>
+              <span class="l2">{String(dayNum(r.date)).padStart(2, '0')}/{String(monthNum(month)).padStart(2, '0')}</span>
+              <span>
+                {r.label}
+                {r.note && <span class="l2"> · {r.note}</span>}
+              </span>
+              <span class="r green">{r.thu > 0 ? fmtK(r.thu) : ''}</span>
+              <span class="r">{r.chi > 0 ? fmtK(r.chi) : ''}</span>
+            </div>
+          ))}
+          {journal.length > 0 && (
+            <>
+              <div class="ledger-row ledger-total">
+                <span />
+                <span>Cộng</span>
+                <span class="r green">{fmtK(jTotals.thu)}</span>
+                <span class="r">{fmtK(jTotals.chi)}</span>
+              </div>
+              <div class="ledger-row ledger-total">
+                <span />
+                <span>Chênh lệch</span>
+                <span class={'r span2 ' + (jTotals.net < 0 ? 'red' : 'green')}>{(jTotals.net < 0 ? '−' : '') + fmtK(Math.abs(jTotals.net))}</span>
+              </div>
+            </>
+          )}
+        </div>
       </section>
       <section class="group" aria-label="Phân tích các tháng">
         <h2 class="group-h">Phân tích các tháng</h2>

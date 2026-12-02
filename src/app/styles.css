@@ -1896,3 +1896,17 @@ h1[tabindex='-1']:focus {
 .chip-x::after, .nhan-chip button::after { content: ''; position: absolute; inset: -12px; }
 .chip-x:focus-visible, .nhan-chip button:focus-visible { outline: 2px solid var(--tint); }
 .item-nhan { padding-top: 6px; }
+.cell-amt { font-size: 0.625rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cell-amt.neg { color: var(--red-ink); }
+.cell-amt.pos { color: var(--green-ink); }
+.cal-month-sum { display: flex; justify-content: space-between; gap: 8px; padding: 6px 16px 4px; font-size: 0.8125rem; color: var(--label-2); flex-wrap: wrap; }
+.cal-month-sum b { font-variant-numeric: tabular-nums; }
+.ledger { padding: 4px 0; }
+.ledger-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 4.5rem 4.5rem; gap: 8px; padding: 9px 14px; font-size: 0.875rem; border-top: 1px solid var(--line); align-items: baseline; }
+.ledger-row:first-child { border-top: 0; }
+.ledger-head { font-size: 0.75rem; font-weight: 600; color: var(--label-2); }
+.ledger-total { font-weight: 600; background: var(--fill); }
+.ledger-row .r { text-align: right; font-variant-numeric: tabular-nums; }
+.ledger-row .span2 { grid-column: span 2; }
+.ledger-row .green { color: var(--green-ink); }
+.ledger-row .red { color: var(--red-ink); }
