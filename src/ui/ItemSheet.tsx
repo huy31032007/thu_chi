@@ -7,6 +7,7 @@ import { entriesOfItem, entryStats } from '../core/entries';
 import { MAX_SESSIONS_PER_ITEM, sessionsDoneMap } from '../core/sessions';
 import { cleanTagName, tagIdOf } from '../core/tags';
 import { addSession, monthGroups, removeSession, setItemTags, today, updateItem, type AppState } from '../app/state';
+import { Dropdown } from './Dropdown';
 import { parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 interface Props {
@@ -202,16 +203,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             />
             {sectionGroups.length > 0 && (
               <div class="card">
-                <label class="form-row">
+                <div class="form-row">
                   <span>Thư mục</span>
-                  <select value={gid} style={{ width: "auto", maxWidth: "65%" }} onChange={(e) => setGroupId(e.currentTarget.value)}>
-                    {sectionGroups.map((g) => (
-                      <option value={g.id} key={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <Dropdown label="Thư mục" value={gid ?? ''} onChange={setGroupId} options={sectionGroups.map((g) => [g.id, g.name] as const)} />
+                </div>
               </div>
             )}
           </>
@@ -219,15 +214,20 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
 
         {section !== 'allocation' && (
           <div class="card">
-            <label class="form-row">
+            <div class="form-row">
               <span>{section === 'income' ? 'Ngày tiền về' : 'Ngày đến hạn'}</span>
-              <select value={kind} onChange={(e) => setKind(e.currentTarget.value as DateKind)}>
-                <option value="day">Ngày trong tháng</option>
-                <option value="weekly">Hằng tuần</option>
-                <option value="last_day">Cuối tháng</option>
-                <option value="none">Không có ngày</option>
-              </select>
-            </label>
+              <Dropdown
+                label={section === 'income' ? 'Ngày tiền về' : 'Ngày đến hạn'}
+                value={kind}
+                onChange={setKind}
+                options={[
+                  ['day', 'Ngày trong tháng'],
+                  ['weekly', 'Hằng tuần'],
+                  ['last_day', 'Cuối tháng'],
+                  ['none', 'Không có ngày'],
+                ]}
+              />
+            </div>
             {kind === 'day' && (
               <label class="form-row">
                 <span>Ngày</span>
@@ -235,16 +235,10 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
               </label>
             )}
             {kind === 'weekly' && (
-              <label class="form-row">
+              <div class="form-row">
                 <span>Vào</span>
-                <select value={wd} onChange={(e) => setWd(Number(e.currentTarget.value))}>
-                  {WEEKDAY_LONG.map((w, i) => (
-                    <option value={i} key={i}>
-                      {w}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Dropdown label="Vào thứ" value={wd} onChange={setWd} options={WEEKDAY_LONG.map((w, i) => [i, w] as const)} />
+              </div>
             )}
             {section === 'income' && kind !== 'none' && (
               <label class="form-row">
@@ -267,14 +261,19 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
 
         {section === 'expense' && (
           <div class="card">
-            <label class="form-row">
+            <div class="form-row">
               <span>Mức ưu tiên</span>
-              <select value={priority} onChange={(e) => setPriority(Number(e.currentTarget.value) as Priority)}>
-                <option value={0}>Bắt buộc</option>
-                <option value={1}>Thiết yếu</option>
-                <option value={2}>Không bắt buộc</option>
-              </select>
-            </label>
+              <Dropdown<Priority>
+                label="Mức ưu tiên"
+                value={priority}
+                onChange={setPriority}
+                options={[
+                  [0, 'Bắt buộc'],
+                  [1, 'Thiết yếu'],
+                  [2, 'Không bắt buộc'],
+                ]}
+              />
+            </div>
             <label class="form-row">
               <span>Thẻ tự trừ (Auto-pay)</span>
               <input type="checkbox" class="switch" checked={autopay} onChange={(e) => setAutopay(e.currentTarget.checked)} />
@@ -294,15 +293,20 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
 
         {section !== 'allocation' && (
           <div class="card">
-            <label class="form-row">
+            <div class="form-row">
               <span>Ví</span>
-              <select value={wallet} onChange={(e) => setWallet(e.currentTarget.value as WalletTag | '')}>
-                <option value="">Không chọn</option>
-                <option value="card">Thẻ</option>
-                <option value="bank">Ngân hàng</option>
-                <option value="cash">Tiền mặt</option>
-              </select>
-            </label>
+              <Dropdown<WalletTag | ''>
+                label="Ví"
+                value={wallet}
+                onChange={setWallet}
+                options={[
+                  ['', 'Không chọn'],
+                  ['card', 'Thẻ'],
+                  ['bank', 'Ngân hàng'],
+                  ['cash', 'Tiền mặt'],
+                ]}
+              />
+            </div>
             <label class="form-row">
               <span>Tên thẻ/ví</span>
               <input type="text" placeholder="vd: Visa" value={account} onInput={(e) => setAccount(e.currentTarget.value)} />

@@ -1,3 +1,4 @@
+import { Dropdown } from './Dropdown';
 import { useRef, useState } from 'preact/hooks';
 import { diffDays, type ISODate } from '../core/dates';
 import { fold, fmtK } from '../core/money';
@@ -130,13 +131,18 @@ export function SettingsSheet({ s, t, onClose, onToast, onReconcile, link }: { s
       <section class="group">
         <h2 class="group-h">Nhập số</h2>
         <div class="card">
-          <label class="form-row">
+          <div class="form-row">
             <span>Số không đơn vị là</span>
-            <select value={st.bareUnit} onChange={(e) => updateSettings({ bareUnit: Number(e.currentTarget.value) })}>
-              <option value={1000}>nghìn đồng</option>
-              <option value={1}>đồng</option>
-            </select>
-          </label>
+            <Dropdown
+              label="Số không đơn vị là"
+              value={st.bareUnit}
+              onChange={(v) => updateSettings({ bareUnit: v })}
+              options={[
+                [1000, 'nghìn đồng'],
+                [1, 'đồng'],
+              ]}
+            />
+          </div>
         </div>
       </section>
 

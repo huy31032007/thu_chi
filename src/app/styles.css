@@ -1978,3 +1978,58 @@ h1[tabindex='-1']:focus {
 .glass-tile.accent .k { color: #dff3ec; }
 .glass-tile.accent.neg { background: linear-gradient(145deg, #b3473a, #7c2a20); }
 .summary-card.glass-panel .flow { margin-top: 2px; padding: 8px 4px 2px; }
+
+/* ───── Ô chọn thả xuống có hiệu ứng (Dropdown) ───── */
+.dd { position: relative; display: inline-block; min-width: 0; max-width: 65%; }
+.dd-btn {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px;
+  min-height: 44px; max-width: 100%; padding: 0 2px 0 10px;
+  border: 0; background: transparent; font: inherit; font-size: 1.0625rem; color: var(--label-2);
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-chev { display: inline-flex; color: var(--label-3); transform: rotate(90deg); transition: transform 0.2s ease-in-out; }
+.dd.open .dd-chev { transform: rotate(270deg); }
+.dd.open .dd-btn { color: var(--label); }
+.dd-btn:focus-visible { outline: 2px solid var(--tint); border-radius: 10px; }
+.dd-menu {
+  position: fixed; z-index: 1000;
+  max-width: min(80vw, 20rem);
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface-solid);
+  box-shadow: 0 12px 32px rgba(35, 21, 14, 0.16), 0 2px 6px rgba(35, 21, 14, 0.08);
+  transform-origin: top right;
+  animation: dd-in 0.2s ease-out both;
+  padding: 4px;
+}
+.dd-menu.up { transform-origin: bottom right; animation-name: dd-in-up; }
+.dd-menu.closing { animation: dd-out 0.15s ease-in both; pointer-events: none; }
+.dd-menu.up.closing { animation-name: dd-out-up; }
+.dd-item {
+  display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 10px;
+  font-size: 1rem; color: var(--label); text-align: left; cursor: pointer; white-space: nowrap;
+  animation: dd-item-in 0.22s ease-out both; animation-delay: calc(var(--i, 0) * 30ms);
+  -webkit-tap-highlight-color: transparent;
+}
+.dd-item + .dd-item { margin-top: 2px; }
+.dd-item.active { background: var(--fill); }
+.dd-item[aria-selected='true'] { color: var(--gold); font-weight: 650; background: var(--accent-soft); }
+.dd-item:active { background: var(--fill-2); }
+@keyframes dd-in { from { opacity: 0; transform: translateY(-10px) scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes dd-in-up { from { opacity: 0; transform: translateY(10px) scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes dd-out { to { opacity: 0; transform: translateY(-10px) scale(0.95); } }
+@keyframes dd-out-up { to { opacity: 0; transform: translateY(10px) scale(0.95); } }
+@keyframes dd-item-in { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: none; } }
+
+/* Các phần đóng/mở (thư mục, thanh Lọc, buổi, sổ) hiện ra bằng hiệu ứng trượt + mờ cùng kiểu. */
+.folder-list, .filter-panel, .ent-panel, .ledger, .chips-scroll > * {
+  animation: dd-in 0.2s ease-out both;
+}
+.folder-list { transform-origin: top center; }
+.chips-scroll > * { animation-name: dd-item-in; animation-delay: calc(var(--i, 0) * 25ms); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-menu, .dd-menu.closing, .dd-item, .folder-list, .filter-panel, .ent-panel, .ledger, .chips-scroll > * { animation: none; }
+  .dd-chev { transition: none; }
+}
