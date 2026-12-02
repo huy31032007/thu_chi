@@ -428,6 +428,12 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
               Tất cả
               <span class="chip-n num">{counts.all}</span>
             </button>
+            {(counts.edu > 0 || view.tag === 'edu') && (
+              <button type="button" class="chip" aria-pressed={view.tag === 'edu'} onClick={() => setView((v) => ({ ...v, tag: 'edu' }))}>
+                Giáo dục
+                <span class="chip-n num">{counts.edu}</span>
+              </button>
+            )}
             {s.tags.map((tg) => (
               <button type="button" key={tg.id} class="chip" aria-pressed={view.tag === tg.id} onClick={() => setView((v) => ({ ...v, tag: tg.id as TagFilter }))}>
                 #{tg.name}
