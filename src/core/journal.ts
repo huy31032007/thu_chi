@@ -58,7 +58,6 @@ export function buildJournal(i: JournalInput): JournalRow[] {
       label: it.label,
       thu: it.section === 'income' ? st.amount : 0,
       chi: it.section === 'expense' ? st.amount : 0,
-      note: 'kế hoạch',
     });
   }
   return rows.map((r, n) => ({ r, n })).sort((a, b) => a.r.date.localeCompare(b.r.date) || a.n - b.n).map((x) => x.r);
