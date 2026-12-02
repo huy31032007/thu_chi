@@ -437,12 +437,10 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
             <div class="glass-tile">
               <div class="k">Thu đã nhận</div>
               <CountUp v={paidOf(s, month, 'income')} class="v green" />
-              <div class="k">kế hoạch {fmtK(sum.income)}</div>
             </div>
             <div class="glass-tile">
               <div class="k">Chi đã trả</div>
               <CountUp v={paidOf(s, month, 'expense')} class="v red" />
-              <div class="k">kế hoạch {fmtK(sum.expense)}</div>
             </div>
             <div class={'glass-tile accent' + (s.balance < 0 ? ' neg' : '')}>
               <div class="k">Tài sản</div>
