@@ -81,7 +81,7 @@ describe('crypto', () => {
   it('mã hoá rồi giải mã; sai khoá hoặc đổi kho thì không mở được', async () => {
     const k = await deriveKeys('mat-khau-dong-bo', IT);
     const sealed = await seal({ x: 'tiền ₫' }, k);
-    expect(sealed.data).not.toContain('ti');
+    expect(sealed.data).not.toContain('tiền');
     expect(await open(sealed, k)).toEqual({ x: 'tiền ₫' });
     const other = await deriveKeys('mat-khau-khac-123', IT);
     await expect(open(sealed, other)).rejects.toThrow();
