@@ -780,6 +780,7 @@ export function addQuickExpense(
   budgetItemId?: string,
   wallet?: WalletTag,
   extraTags: readonly string[] = [],
+  itemId?: string,
 ): { ok: true } | { ok: false; message: string } {
   const { clean, names } = extractTags(text);
   const p = parseLine(clean, parseOpts());
@@ -788,7 +789,7 @@ export function addQuickExpense(
   const all = [...new Set([...names, ...extraTags.map((x) => x)])];
   commit(`Đã ghi chi ${p.label}.`, (st) => {
     const { tags, ids } = withTags(st.tags, all);
-    const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids });
+    const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids, itemId });
     return { ...addEntry(st, e), tags };
   });
   return { ok: true };

@@ -247,6 +247,10 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
     );
   };
 
+  const extraSpentText = (it: PlanItem) => {
+    const sum = s.ledger.reduce((a, e) => (e.kind === 'expense' && e.itemId === it.id && e.monthId === month ? a + e.amount : a), 0);
+    return sum > 0 ? `chi thêm ${fmtK(sum)}` : undefined;
+  };
   const nameOf = (id: string) => s.tags.find((x) => x.id === id)?.name ?? id.replace(/^tag:/, '');
   const nhanLine = (it: PlanItem) => (
     <div class="item-nhan">
@@ -338,7 +342,7 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
                         it={it}
                         month={month}
                         t={t}
-                        sub={timesText(it, verb)}
+                        sub={[timesText(it, verb), extraSpentText(it)].filter(Boolean).join(' · ') || undefined}
                         tags={<Tags it={it} />}
                         below={nhanLine(it)}
                         extra={it.bySession ? <SessionControls item={it} month={month} t={t} /> : undefined}

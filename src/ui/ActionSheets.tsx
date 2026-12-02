@@ -4,7 +4,7 @@ import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, dayNum, ddmm, monthNum, type ISODate, type MonthId } from '../core/dates';
 import { fmtK, fold } from '../core/money';
 import { parseLine } from '../core/parser/line';
-import { deficitReport, todayView } from '../app/derive';
+import { deficitReport, effectiveItems, todayView } from '../app/derive';
 import {
   addLine,
   addQuickExpense,
@@ -17,7 +17,7 @@ import {
   reconcile,
   type AppState,
 } from '../app/state';
-import { extractTags } from '../core/tags';
+import { cleanTagName, extractTags } from '../core/tags';
 import { IconChevron, Money, parseMoneyInput, Segmented, Sheet, SheetTop, toInput } from './common';
 
 const opts = (s: AppState) => ({ bareUnit: s.settings.bareUnit, aliases: s.settings.aliases });
@@ -38,6 +38,8 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   const [text, setText] = useState('');
   const [budget, setBudget] = useState<string>('');
   const [touched, setTouched] = useState(false);
+  const [planItem, setPlanItem] = useState('');
+  const [newTag, setNewTag] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const p = text.trim() ? parseLine(extractTags(text).clean, opts(s)) : null;
 
@@ -50,11 +52,17 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
   }
   const chosen = touched ? budget : suggested;
   const env = envs.find((e) => e.itemId === chosen);
+  const planItems = effectiveItems(s, d.slice(0, 7)).filter((i) => i.section === 'expense');
+  const addNewTag = () => {
+    const n = cleanTagName(newTag);
+    if (n && !text.split(/\s+/).includes('#' + n.replace(/\s+/g, '-'))) setText((x) => `${x.trim()} #${n.replace(/\s+/g, '-')}`.trim());
+    setNewTag('');
+  };
   const recent = s.ledger.filter((e) => e.kind === 'expense' && e.monthId === d.slice(0, 7)).slice(-5).reverse();
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const r = addQuickExpense(text, d, chosen || undefined);
+    const r = addQuickExpense(text, d, chosen || undefined, undefined, [], planItem || undefined);
     if (!r.ok) return setErr(r.message);
     onClose();
   };
@@ -136,6 +144,42 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
           <p class="group-f" style={{ padding: '0 4px' }}>
             {env ? envelopeNote(env.label, env.remaining, env.held, p?.ok ? p.amount : 0) : `Ngoài kế hoạch: trừ thẳng số dư, Tiêu được hôm nay giảm ${p?.ok ? fmtK(p.amount) : 'ngay'}.`}
           </p>
+        </div>
+        {planItems.length > 0 && (
+          <div>
+            <h2 class="group-h" style={{ padding: '0 4px' }}>
+              Tính vào khoản chi
+            </h2>
+            <div class="chips" role="group" aria-label="Tính vào khoản chi">
+              <button type="button" class="chip" aria-pressed={planItem === ''} onClick={() => setPlanItem('')}>
+                Không chọn
+              </button>
+              {planItems.map((i) => (
+                <button type="button" class="chip" key={i.id} aria-pressed={planItem === i.id} onClick={() => setPlanItem(i.id)}>
+                  {i.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div class="nhan-add">
+          <input
+            class="field"
+            placeholder="Nhãn mới, vd ăn uống"
+            value={newTag}
+            autocomplete="off"
+            aria-label="Tạo nhãn mới"
+            onInput={(e) => setNewTag(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addNewTag();
+              }
+            }}
+          />
+          <button type="button" class="btn gray" style={{ width: 'auto', padding: '0 16px' }} onClick={addNewTag} disabled={!newTag.trim()}>
+            Gắn nhãn
+          </button>
         </div>
         <button class="btn" disabled={!p?.ok}>
           Ghi khoản chi

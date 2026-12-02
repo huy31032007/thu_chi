@@ -1887,10 +1887,12 @@ h1[tabindex='-1']:focus {
 .nhan-add { display: flex; gap: 8px; }
 .nhan-add input { flex: 1; }
 .item-nhan { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px 62px; align-items: center; }
-.nhan-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px; font-size: 0.8125rem; color: var(--label); background: color-mix(in srgb, var(--gold) 14%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent); }
-.nhan-chip button { width: 28px; height: 28px; border: 0; background: none; color: var(--label-2); font-size: 1.125rem; line-height: 1; display: grid; place-items: center; border-radius: 999px; }
+.nhan-chip { position: relative; display: inline-flex; align-items: center; padding: 2px 12px; border-radius: 999px; font-size: 0.8125rem; color: var(--label); background: color-mix(in srgb, var(--gold) 14%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent); }
 .nhan-chip button:focus-visible, .nhan-plus:focus-visible { outline: 2px solid var(--tint); }
 .nhan-plus { min-height: 32px; padding: 0 10px; border: 1px dashed var(--label-3); background: none; border-radius: 999px; font-size: 0.8125rem; color: var(--label-2); }
-.chip-group { display: inline-flex; align-items: center; }
-.chip-x { width: 32px; height: 32px; margin-left: -8px; border: 0; border-radius: 999px; background: var(--fill-2); color: var(--label-2); font-size: 1.125rem; line-height: 1; display: grid; place-items: center; }
-.chip-x:focus-visible { outline: 2px solid var(--tint); }
+
+.chip-group { position: relative; display: inline-flex; }
+.chip-x, .nhan-chip button { position: absolute; top: -7px; right: -5px; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); color: var(--label-2); font-size: 0.75rem; line-height: 1; display: grid; place-items: center; }
+.chip-x::after, .nhan-chip button::after { content: ''; position: absolute; inset: -12px; }
+.chip-x:focus-visible, .nhan-chip button:focus-visible { outline: 2px solid var(--tint); }
+.item-nhan { padding-top: 6px; }
