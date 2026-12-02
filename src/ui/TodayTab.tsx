@@ -109,6 +109,8 @@ export function TodayTab(p: Props) {
     <main class="screen" aria-labelledby="today-h">
       {header}
 
+      <div class="dk-cols today-cols">
+        <div class="dk-col dk-side">
       <section class="hero glass-panel" aria-labelledby="today-h">
         <div class="glass-head">
           <h1 id="today-h" class="glass-title">
@@ -195,6 +197,8 @@ export function TodayTab(p: Props) {
         )}
       </div>
 
+        </div>
+        <div class="dk-col">
       <section class="group" aria-labelledby="due-h">
         <h2 class="group-h" id="due-h">
           <span>Sắp tới (7 ngày)</span>
@@ -279,6 +283,8 @@ export function TodayTab(p: Props) {
         </section>
       )}
 
+        </div>
+      </div>
       {entrySheet && <EntrySheet state={entrySheet} t={t} onClose={() => setEntrySheet(null)} />}
     </main>
   );

@@ -4,7 +4,7 @@ import { addMonths, dateInMonth, daysInMonth, dayNum, diffDays, lastDayOf, month
 import { fmtK } from '../core/money';
 import { forecastDays, HORIZON_DAYS, monthOccurrences } from '../app/derive';
 import type { AppState } from '../app/state';
-import { buildJournal, dailyNet, journalTotals } from '../core/journal';
+import { buildJournal, dailyTotals, journalTotals } from '../core/journal';
 import { Check, IconChevron, IconPlus, Money } from './common';
 
 interface Props {
@@ -44,7 +44,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
   const monthOcc = monthOccurrences(s, month);
   const journal = buildJournal({ month, ledger: s.ledger, status: s.status, months: s.months });
   const jTotals = journalTotals(journal);
-  const netByDay = dailyNet(journal);
+  const totalsByDay = dailyTotals(journal);
 
   const rowsFor = (date: ISODate): DayRow[] => {
     const rows: DayRow[] = [];
@@ -98,6 +98,8 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
         ) : null}
       </div>
 
+      <div class="dk-cols">
+        <div class="dk-col dk-side">
       <section class="group" aria-label="Lịch dòng tiền">
         <div class="card">
           <div class="cal-month-sum">
@@ -123,19 +125,25 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               const ins = rows.some((r) => r.signed > 0);
               const outs = rows.some((r) => r.signed < 0);
               const cls = ['cell', c < t ? 'past' : '', c === t ? 'today' : ''].join(' ');
+              const day = totalsByDay.get(c) ?? { thu: 0, chi: 0 };
               const aria =
                 `${dayNum(c)} tháng ${monthNum(month)}` +
                 (c === t ? ', hôm nay' : '') +
                 (ins ? ', có tiền vào' : '') +
                 (outs ? ', có tiền ra' : '') +
-                ((netByDay.get(c) ?? 0) !== 0 ? `, chênh lệch ${(netByDay.get(c) ?? 0) < 0 ? 'âm ' : 'dương '}${fmtK(Math.abs(netByDay.get(c) ?? 0))}` : '');
+                (day.thu > 0 ? `, nhận ${fmtK(day.thu)}` : '') +
+                (day.chi > 0 ? `, tiêu ${fmtK(day.chi)}` : '');
               return (
                 <button key={c} class={cls} aria-pressed={c === selected} aria-label={aria} onClick={() => onSelect(c)}>
                   <span class="cell-n">{dayNum(c)}</span>
-                  {netByDay.has(c) && netByDay.get(c) !== 0 && (
-                    <span class={'cell-amt ' + ((netByDay.get(c) ?? 0) < 0 ? 'neg' : 'pos')} aria-hidden="true">
-                      {(netByDay.get(c) ?? 0) < 0 ? '−' : '+'}
-                      {fmtK(Math.abs(netByDay.get(c) ?? 0))}
+                  {day.thu > 0 && (
+                    <span class="cell-amt pos" aria-hidden="true">
+                      +{fmtK(day.thu)}
+                    </span>
+                  )}
+                  {day.chi > 0 && (
+                    <span class="cell-amt neg" aria-hidden="true">
+                      −{fmtK(day.chi)}
                     </span>
                   )}
                   <span class="dots" aria-hidden="true">
@@ -201,6 +209,8 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
           </button>
         </div>
       </section>
+        </div>
+        <div class="dk-col">
       <section class="group" aria-label="Sổ thu chi">
         <h2 class="group-h">
           <button type="button" class="section-toggle" aria-expanded={!closed.ledger} onClick={() => toggleSec('ledger')}>
@@ -274,6 +284,8 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
           </button>
         </div>}
       </section>
+        </div>
+      </div>
     </main>
   );
 }

@@ -83,3 +83,13 @@ export function dailyNet(rows: readonly JournalRow[]): Map<ISODate, number> {
   for (const r of rows) m.set(r.date, (m.get(r.date) ?? 0) + r.thu - r.chi);
   return m;
 }
+
+/** Tổng tiền nhận (thu) và tiêu (chi) theo từng ngày — để ô lịch hiện riêng hai số như app ngân hàng. */
+export function dailyTotals(rows: readonly JournalRow[]): Map<ISODate, { thu: number; chi: number }> {
+  const m = new Map<ISODate, { thu: number; chi: number }>();
+  for (const r of rows) {
+    const cur = m.get(r.date) ?? { thu: 0, chi: 0 };
+    m.set(r.date, { thu: cur.thu + r.thu, chi: cur.chi + r.chi });
+  }
+  return m;
+}

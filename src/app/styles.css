@@ -2137,3 +2137,49 @@ html { overflow-x: clip; }
 .outside-row .text-btn { min-height: 40px; font-size: 0.8125rem; }
 @media (prefers-reduced-motion: reduce) { .bar > span { transition: none; } }
 .budget-txns .grow, .outside-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ═════════ Máy tính: dàn ngang, tận dụng màn rộng ═════════ */
+@media (min-width: 900px) {
+  .app { max-width: 1240px; }
+  .dk-cols { display: grid; grid-template-columns: minmax(340px, 430px) minmax(0, 1fr); gap: 8px; align-items: start; }
+  .dk-col { min-width: 0; }
+  /* Cột trái đứng yên khi cuộn cột phải (hero, lịch). */
+  .dk-side { position: sticky; top: 12px; }
+  .plan-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .plan-cols .dk-col { position: static; }
+  .summary-card.glass-panel { max-width: 860px; }
+  .budget-layout { display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; padding: 0 16px; }
+  .budget-layout > .ratio-card { position: sticky; top: 12px; margin: 0; }
+  .budget-layout > .budget-list { margin: 0; }
+  .budget-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .navbar { padding-left: 24px; padding-right: 24px; }
+}
+@media (min-width: 900px) and (max-width: 1099px) {
+  /* Thanh tab nổi ở giữa đáy, rộng hơn chút cho 4 tab. */
+  .tabbar { max-width: 520px; }
+}
+@media (min-width: 1100px) {
+  /* Thanh tab thành thanh dọc bên trái; nội dung chừa chỗ cho nó. */
+  .app { padding-left: 112px; }
+  .tabbar {
+    left: max(20px, calc((100vw - 1240px) / 2 - 92px));
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    width: 88px;
+    max-width: none;
+    margin: 0;
+  }
+  .tabbar-inner { flex-direction: column; gap: 4px; }
+  .tab { min-height: 64px; }
+  .screen { padding-bottom: 48px; }
+  .toast { bottom: 24px; }
+}
+/* Ô lịch: hai dòng nhận/tiêu nhỏ dưới số ngày. */
+.cell { min-height: 58px; gap: 1px; }
+.cell-amt { font-size: 0.5625rem; letter-spacing: -0.01em; }
+@media (min-width: 900px) {
+  .cell-amt { font-size: 0.625rem; }
+  .summary-card.glass-panel { max-width: none; }
+}

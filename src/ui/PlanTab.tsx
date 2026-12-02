@@ -573,8 +573,10 @@ export function PlanTab({ s, t, month, onMonth, onEdit, onPaste, onClose }: Prop
         return q ? <ItemTagsSheet s={s} title={`Nhãn: ${q.label}`} current={q.tags ?? []} onChange={(names) => setQuickTags(q.id, names)} onClose={close} /> : null;
       })()}
 
-      {sectionBlock('income')}
-      {sectionBlock('expense')}
+      <div class="dk-cols plan-cols">
+        <div class="dk-col">{sectionBlock('income')}</div>
+        <div class="dk-col">{sectionBlock('expense')}</div>
+      </div>
       {filtered && items.length > 0 && shownTotal === 0 && <p class="group-f" style={{ textAlign: 'center' }}>Không có khoản nào khớp bộ lọc.</p>}
 
       {items.length > 0 && (
