@@ -270,8 +270,9 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
               </div>
               <div class="ledger-row ledger-total">
                 <span />
-                <span>Chênh lệch</span>
-                <span class={'r span2 ' + (jTotals.net < 0 ? 'red' : 'green')}>{(jTotals.net < 0 ? '−' : '') + fmtK(Math.abs(jTotals.net))}</span>
+                <span>{jTotals.net < 0 ? 'Hụt (chi hơn thu)' : 'Dư (thu hơn chi)'}</span>
+                <span class="r green">{jTotals.net > 0 ? fmtK(jTotals.net) : ''}</span>
+                <span class="r red">{jTotals.net < 0 ? fmtK(-jTotals.net) : ''}</span>
               </div>
             </>
           )}
