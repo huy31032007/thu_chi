@@ -117,6 +117,8 @@ body {
 body {
   min-height: 100dvh;
   overscroll-behavior-y: none;
+  /* Nền nằm ở html; body trong suốt để lớp aurora (z-index âm) hiện ra phía sau nội dung. */
+  background: transparent;
 }
 button,
 input,
@@ -1041,32 +1043,54 @@ h1[tabindex='-1']:focus {
 /* ═════════ Lớp thiết kế "Endurance & Clarity" ═════════
    Đặt CUỐI file có chủ đích: ghi đè theo thứ tự cascade, không dùng !important. */
 
-/* Nền aurora tĩnh (slate × đất nung), mờ dần xuống dưới — không chạy animation để kính cache được blur. */
+/* Nền aurora (theo Aurora Background): hai lớp sọc + dải màu xanh/chàm/tím, lớp trên trộn "difference"
+   và trôi chậm 60 giây; sáng thì đảo màu; đậm ở góc trên phải rồi mờ dần (mask). */
 .aurora {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  --au: repeating-linear-gradient(100deg, #3b4d61 8%, #4f6a86 13%, #6e8095 18%, #93a7c0 23%, #e0a98e 28%, #d97757 33%, #c2694b 38%, #46607a 45%);
-  --stripe: repeating-linear-gradient(100deg, var(--bg) 0%, var(--bg) 7%, transparent 10%, transparent 14%, var(--bg) 17%);
-  -webkit-mask-image: radial-gradient(125% 60% at 60% -6%, #000 25%, transparent 72%);
-  mask-image: radial-gradient(125% 60% at 60% -6%, #000 25%, transparent 72%);
+  --au-white: repeating-linear-gradient(100deg, #fff 0%, #fff 7%, transparent 10%, transparent 12%, #fff 16%);
+  --au-dark: repeating-linear-gradient(100deg, #000 0%, #000 7%, transparent 10%, transparent 12%, #000 16%);
+  --au: repeating-linear-gradient(100deg, #3b82f6 10%, #a5b4fc 15%, #93c5fd 20%, #ddd6fe 25%, #60a5fa 30%);
 }
 .aurora span {
   position: absolute;
-  inset: -55% -32%;
-  background-image: var(--stripe), var(--au);
-  background-size: 170% 150%, 150% 135%;
-  background-position: 50% 50%, 28% 50%;
-  filter: blur(30px) saturate(1.1);
-  opacity: 0.32;
-  transform: translateZ(0);
+  inset: -10px;
+  opacity: 0.5;
+  background-image: var(--au-white), var(--au);
+  background-size: 300%, 200%;
+  background-position: 50% 50%, 50% 50%;
+  filter: blur(10px) invert(1);
+  will-change: transform;
+  -webkit-mask-image: radial-gradient(ellipse at 100% 0%, #000 10%, transparent 70%);
+  mask-image: radial-gradient(ellipse at 100% 0%, #000 10%, transparent 70%);
+}
+.aurora span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--au-white), var(--au);
+  background-size: 200%, 100%;
+  mix-blend-mode: difference;
+  animation: aurora 60s linear infinite;
+}
+@keyframes aurora {
+  from { background-position: 50% 50%, 50% 50%; }
+  to { background-position: 350% 50%, 350% 50%; }
 }
 @media (prefers-color-scheme: dark) {
-  .aurora span {
-    opacity: 0.3;
+  .aurora span,
+  .aurora span::after {
+    background-image: var(--au-dark), var(--au);
   }
+  .aurora span {
+    filter: blur(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora span::after { animation: none; }
 }
 
 /* Thẻ kính: viền mảnh + bóng mềm + highlight trong */
