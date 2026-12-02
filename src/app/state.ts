@@ -8,10 +8,10 @@ import { applyAlias, parseLine } from '../core/parser/line';
 import { parseNote } from '../core/parser/note';
 import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, groupsOrDefault, makePlanItem, newId, normalizeRemainder, toGrouped } from '../core/plan';
 import { closeMonth as computeClose } from '../core/rollover';
-import { extractTags, withTags } from '../core/tags';
+import { extractTags, tagIdOf, withTags } from '../core/tags';
 import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
 import { makeSession, MAX_SESSIONS_PER_ITEM, remapSessions, removeLatestSession, sessionsDoneMap } from '../core/sessions';
-import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, WalletTag } from '../core/types';
+import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, Tag, WalletTag } from '../core/types';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, NewerSchemaError, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
@@ -894,6 +894,27 @@ const effectiveItemsOf = (m: MonthId): PlanItem[] => effectiveItems(state, m);
 
 const EDU_TAG = 'tag:giao-duc';
 
+/**
+ * Đổi tên nhãn → id, có xử lý id mồ côi (id đang gắn nhưng đã bị xoá khỏi danh sách chung): tên khớp id mồ côi thì giữ
+ * nguyên id, không tạo lại nhãn; id mồ côi không còn trong danh sách tên thì bị gỡ.
+ */
+function resolveTags(list: readonly Tag[], current: readonly string[] | undefined, names: readonly string[]): { tags: Tag[]; ids: string[] } {
+  const orphans = new Set((current ?? []).filter((x) => !list.some((t) => t.id === x)));
+  let tags: Tag[] = [...list];
+  const ids: string[] = [];
+  for (const n of names) {
+    const oid = tagIdOf(n);
+    if (orphans.has(oid)) {
+      if (!ids.includes(oid)) ids.push(oid);
+      continue;
+    }
+    const w = withTags(tags, [n]);
+    tags = w.tags;
+    for (const id of w.ids) if (!ids.includes(id)) ids.push(id);
+  }
+  return { tags, ids };
+}
+
 /** Gắn danh sách nhãn (theo tên) cho một khoản kế hoạch; nhãn mới được thêm vào danh sách chung. */
 export function setItemTags(m: MonthId, itemId: string, names: readonly string[]) {
   const md0 = state.months[m];
@@ -907,11 +928,7 @@ export function setItemTags(m: MonthId, itemId: string, names: readonly string[]
     const md = st.months[m];
     const it = md?.items.find((i) => i.id === itemId);
     if (!md || !it) return st;
-    const w = withTags(st.tags, names);
-    const tags = w.tags;
-    // Id mồ côi (nhãn đã bị xoá khỏi danh sách) giữ nguyên trên khoản, không tạo lại nhãn.
-    const orphans = (it.tags ?? []).filter((x) => !st.tags.some((t) => t.id === x) && !w.ids.includes(x));
-    const ids = [...w.ids, ...orphans];
+    const { tags, ids } = resolveTags(st.tags, it.tags, names);
     const sameTags = (it.tags ?? []).length === ids.length && ids.every((x, k) => it.tags![k] === x);
     const doConvert = convert && ids.includes(EDU_TAG);
     if (sameTags && !doConvert && tags.length === st.tags.length) return st;
@@ -934,7 +951,7 @@ export function setQuickTags(entryId: string, names: readonly string[]): void {
     const idx = st.ledger.findIndex((e) => e.id === entryId && e.kind === 'expense');
     if (idx < 0) return st;
     const e = st.ledger[idx] as QuickExpense;
-    const { tags, ids } = withTags(st.tags, names);
+    const { tags, ids } = resolveTags(st.tags, e.tags, names);
     const same = (e.tags ?? []).length === ids.length && ids.every((x, k) => e.tags![k] === x);
     if (same && tags.length === st.tags.length) return st;
     const { tags: _old, ...rest } = e;
@@ -994,7 +1011,7 @@ export function deleteAnalysis(m: MonthId) {
  */
 export function autoSettleDue(t: ISODate): number {
   const m = monthOf(t);
-  if (!state.months[m] || state.closedMonths[m]) return 0;
+  if (state.closedMonths[m]) return 0;
   const items = new Map(effectiveItemsOf(m).map((i) => [i.id, i]));
   const due: Occurrence[] = [];
   for (const o of monthOccurrences(state, m)) {
@@ -1004,7 +1021,8 @@ export function autoSettleDue(t: ISODate): number {
   }
   if (!due.length) return 0;
   let n = 0;
-  commit(`Đã tự trừ ${due.length} khoản Auto-pay.`, (st) => {
+  // Không có nhãn/Hoàn tác: hoàn tác sẽ xoá dấu và lần sau lại tự trừ; muốn bỏ thì bỏ tích khoản đó.
+  commit(null, (st) => {
     const status = { ...st.status };
     let balance = st.balance;
     n = 0;

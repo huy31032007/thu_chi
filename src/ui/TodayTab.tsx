@@ -87,7 +87,7 @@ export function TodayTab(p: Props) {
   const upcoming = v.occ
     .filter((o) => {
       const st = s.status[o.id];
-      if (st) return st.at === t;
+      if (st?.state === 'done') return st.at === t;
       return effectiveDate(o, t, 'normal').date <= until;
     })
     .sort((a, b) => a.expected.localeCompare(b.expected));
@@ -178,9 +178,9 @@ export function TodayTab(p: Props) {
         <div class="card" style={{ ['--inset' as string]: '54px' }}>
           {upcoming.length === 0 && <div class="row l2">Không có khoản nào trong 7 ngày tới.</div>}
           {upcoming.map((o) => {
-            const done = !!s.status[o.id];
+            const done = s.status[o.id]?.state === 'done';
             const inflow = o.section === 'income';
-            const amount = s.status[o.id]?.amount ?? o.amount;
+            const amount = done ? (s.status[o.id]?.amount ?? o.amount) : o.amount;
             const guess = items.find((i) => i.id === o.itemId)?.dateIsGuess ?? false;
             return (
               <button

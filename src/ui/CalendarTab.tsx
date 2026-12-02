@@ -51,8 +51,10 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
     for (const o of monthOcc) {
       const st = s.status[o.id];
       if (st && o.expected === date) {
-        const amt = st.amount ?? o.amount;
-        rows.push({ occ: o, signed: o.section === 'income' ? amt : -amt, done: true, late: false });
+        if (st.state === 'done') {
+          const amt = st.amount ?? o.amount;
+          rows.push({ occ: o, signed: o.section === 'income' ? amt : -amt, done: true, late: false });
+        } else rows.push({ occ: o, signed: o.section === 'income' ? o.amount : -o.amount, done: false, late: false }); // 'skipped': bỏ tích, có thể tích lại
       }
     }
     const f = byDate.get(date);
@@ -70,7 +72,9 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
 
   const sel = rowsFor(selected);
   const shownOcc = new Set(sel.map((r) => r.occ.id));
-  const extra = journal.filter((r) => r.date === selected && !(r.id.startsWith('st:') && shownOcc.has(r.id.slice(3))));
+  const monthOccIds = new Set(monthOcc.map((o) => o.id));
+  // Dòng sổ `st:` của khoản đã có dòng "Đã trả" ở ngày dự kiến thì không hiện lại ở ngày tích (tránh đếm đôi).
+  const extra = journal.filter((r) => r.date === selected && !(r.id.startsWith('st:') && (shownOcc.has(r.id.slice(3)) || monthOccIds.has(r.id.slice(3)))));
   const thisMonth = t.slice(0, 7);
 
   return (

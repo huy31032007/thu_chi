@@ -108,6 +108,30 @@ describe('setQuickTags', () => {
   });
 });
 
+describe('setQuickTags với id mồ côi', () => {
+  const withOrphan = () => {
+    applyRemoteState({ ...emptyState(), tags: [{ id: 'tag:a', name: 'a' }] });
+    addQuickExpense('cafe 45k #a', T);
+    const e = getState().ledger[0] as QuickExpense;
+    applyRemoteState({ ...getState(), ledger: [{ ...e, tags: ['tag:a', 'tag:cu'] }] });
+    return e.id;
+  };
+
+  it('gỡ được chip mồ côi', () => {
+    const id = withOrphan();
+    setQuickTags(id, ['a']);
+    expect((getState().ledger[0] as QuickExpense).tags).toEqual(['tag:a']);
+    expect(getState().tags.map((t) => t.id)).toEqual(['tag:a']);
+  });
+
+  it('gỡ nhãn khác không tạo lại nhãn đã xoá', () => {
+    const id = withOrphan();
+    setQuickTags(id, ['cu']);
+    expect((getState().ledger[0] as QuickExpense).tags).toEqual(['tag:cu']);
+    expect(getState().tags.map((t) => t.id)).toEqual(['tag:a']);
+  });
+});
+
 describe('setItemTags', () => {
   it('gắn Giáo dục: chuyển theo buổi, có Hoàn tác; gỡ không hoàn nguyên', () => {
     applyRemoteState(withItems([mk('x', 'expense', 'học', 500 * K)]));
@@ -146,12 +170,26 @@ describe('setItemTags', () => {
     expect(getState().months[M].items[0].bySession).toBeUndefined();
   });
 
-  it('giữ id mồ côi, không tạo lại nhãn', () => {
+  it('giữ id mồ côi khi vẫn còn trong danh sách tên, không tạo lại nhãn', () => {
     applyRemoteState(withItems([mk('x', 'expense', 'học', 500 * K, { tags: ['tag:cu'] })]));
-    setItemTags(M, 'x', ['moi']);
+    setItemTags(M, 'x', ['moi', 'cu']);
     const s = getState();
     expect(s.months[M].items[0].tags).toEqual(['tag:moi', 'tag:cu']);
     expect(s.tags.map((t) => t.id)).toEqual(['tag:moi']);
+  });
+
+  it('gỡ được chip mồ côi', () => {
+    applyRemoteState(withItems([mk('x', 'expense', 'học', 500 * K, { tags: ['tag:cu'] })]));
+    setItemTags(M, 'x', []);
+    expect(getState().months[M].items[0].tags).toBeUndefined();
+    expect(getState().tags).toEqual([]);
+  });
+
+  it('gỡ nhãn khác không tạo lại nhãn đã xoá', () => {
+    applyRemoteState(withItems([mk('x', 'expense', 'học', 500 * K, { tags: ['tag:a', 'tag:cu'] })], { tags: [{ id: 'tag:a', name: 'a' }] }));
+    setItemTags(M, 'x', ['cu']);
+    expect(getState().months[M].items[0].tags).toEqual(['tag:cu']);
+    expect(getState().tags.map((t) => t.id)).toEqual(['tag:a']);
   });
 });
 
@@ -194,11 +232,11 @@ describe('deleteTag / addTag', () => {
 describe('autoSettleDue', () => {
   const auto = () => mk('a', 'expense', 'thẻ', 300 * K, { autopay: true, dateIsGuess: false, dateRule: day(5) });
 
-  it('trừ một lần, commit có nhãn; bỏ tích thì thành skipped và không bị trừ lại', () => {
+  it('trừ một lần, commit không nhãn (không Hoàn tác); bỏ tích thì thành skipped và không bị trừ lại', () => {
     applyRemoteState({ ...withItems([auto()]), balance: 1000 * K });
     expect(autoSettleDue(T)).toBe(1);
     expect(getState().balance).toBe(700 * K);
-    expect(labels.at(-1)).toBe('Đã tự trừ 1 khoản Auto-pay.');
+    expect(labels).toEqual([]);
     expect(autoSettleDue(T)).toBe(0);
     const occ = monthOccurrences(getState(), M)[0];
     toggleOccurrence(occ, T);
@@ -217,8 +255,17 @@ describe('autoSettleDue', () => {
     expect(getState().balance).toBe(1000 * K);
   });
 
-  it('chỉ xét tháng hiện tại', () => {
+  it('tháng mượn kế hoạch tháng trước vẫn tự trừ đúng một lần', () => {
     applyRemoteState({ ...emptyState(), balance: 1000 * K, months: { '2026-11': { id: '2026-11', items: [auto()] } } });
+    expect(getState().months[M]).toBeUndefined();
+    expect(autoSettleDue(T)).toBe(1);
+    expect(getState().balance).toBe(700 * K);
+    expect(autoSettleDue(T)).toBe(0);
+    expect(getState().balance).toBe(700 * K);
+  });
+
+  it('chỉ xét tháng hiện tại', () => {
+    applyRemoteState({ ...emptyState(), balance: 1000 * K, months: { '2027-01': { id: '2027-01', items: [auto()] } } });
     expect(autoSettleDue(T)).toBe(0);
   });
 });

@@ -78,7 +78,9 @@ export function App() {
   // Khoản Auto-pay có ngày rõ ràng: đến ngày thì tự trừ + tính vào Chi (lúc mở app, đổi ngày, quay lại app).
   useEffect(() => {
     const run = () => {
-      if (isLoaded()) autoSettleDue(today());
+      if (!isLoaded()) return;
+      const n = autoSettleDue(today());
+      if (n > 0) showToast(`Đã tự trừ ${n} khoản Auto-pay. Bỏ tích ở Kế hoạch nếu không muốn trừ.`);
     };
     run();
     document.addEventListener('visibilitychange', run);
