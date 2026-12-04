@@ -818,6 +818,36 @@ export function addQuickExpense(
   return { ok: true };
 }
 
+/** Các dòng sổ sửa được: chi nhanh (trừ nộp học phí) và tiền về ngoài kế hoạch chưa có bảng chia. Buổi `ent:` do buổi quản lý. */
+export function isEditableEntry(s: AppState, id: string): boolean {
+  const e = s.ledger.find((x) => x.id === id);
+  if (!e || id.startsWith('ent:')) return false;
+  if (e.kind === 'expense') return !e.paysItemId;
+  if (e.kind === 'income') return !Object.values(s.splits).some((sp) => sp.extraEntryId === id);
+  return false;
+}
+
+/** Sửa nhãn / số tiền / ngày của một dòng sổ (số dư tự cập nhật theo chênh lệch). */
+export function updateLedgerEntry(id: string, patch: { label: string; amountText: string; date: ISODate }): { ok: true } | { ok: false; field: 'label' | 'amount' | 'date'; message: string } {
+  if (!isEditableEntry(state, id)) return { ok: false, field: 'amount', message: 'Dòng này không sửa trực tiếp được' };
+  const label = patch.label.replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!label) return { ok: false, field: 'label', message: 'Nhập nội dung' };
+  if (!isValidISO(patch.date)) return { ok: false, field: 'date', message: 'Chọn ngày hợp lệ' };
+  const r = parseAmount(patch.amountText);
+  if (!r.ok) return { ok: false, field: 'amount', message: r.message };
+  if (r.amount <= 0) return { ok: false, field: 'amount', message: 'Số tiền phải lớn hơn 0' };
+  commit('Đã sửa khoản.', (st) => {
+    const idx = st.ledger.findIndex((x) => x.id === id);
+    const old = st.ledger[idx];
+    if (idx < 0 || (old.kind !== 'expense' && old.kind !== 'income')) return st;
+    const upd = { ...old, label, amount: r.amount, date: patch.date, monthId: monthOf(patch.date) } as LedgerEntry;
+    const ledger = st.ledger.slice();
+    ledger[idx] = upd;
+    return { ...st, ledger, balance: st.balance - balanceEffect(old) + balanceEffect(upd) };
+  });
+  return { ok: true };
+}
+
 export function deleteEntry(id: string) {
   const e = state.ledger.find((x) => x.id === id);
   // Bút toán tiền vào của buổi con do buổi quản lý (bỏ tích / xoá buổi); xoá riêng thì buổi vẫn "đã nhận" mà tiền mất,

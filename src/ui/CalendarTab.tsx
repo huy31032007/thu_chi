@@ -3,9 +3,10 @@ import type { Mode, Occurrence } from '../core/cashflow';
 import { addMonths, dateInMonth, daysInMonth, dayNum, diffDays, lastDayOf, monthNum, monthTitle, weekday, type ISODate, type MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
 import { forecastDays, HORIZON_DAYS, monthOccurrences } from '../app/derive';
-import type { AppState } from '../app/state';
-import { buildJournal, dailyTotals, journalTotals } from '../core/journal';
-import { Check, IconChevron, IconPlus, Money } from './common';
+import { deleteEntry, isEditableEntry, updateLedgerEntry, type AppState } from '../app/state';
+import { isValidISO, longDate } from '../core/dates';
+import { buildJournal, dailyTotals, journalTotals, type JournalRow } from '../core/journal';
+import { Check, IconChevron, IconPlus, Money, Sheet, SheetTop, toInput } from './common';
 
 interface Props {
   s: AppState;
@@ -23,6 +24,53 @@ interface DayRow {
   signed: number;
   done: boolean;
   late: boolean;
+}
+
+/** Sửa / xoá một dòng trong sổ thu chi khi ghi sai. */
+function LedgerEditSheet({ s, row, onClose }: { s: AppState; row: JournalRow; onClose: () => void }) {
+  const [label, setLabel] = useState(row.label);
+  const [amount, setAmount] = useState(toInput(row.thu || row.chi));
+  const [date, setDate] = useState<ISODate>(row.date);
+  const [err, setErr] = useState<{ field: string; message: string } | null>(null);
+  void s;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const r = updateLedgerEntry(row.id, { label, amountText: amount, date });
+    if (!r.ok) return setErr({ field: r.field, message: r.message });
+    onClose();
+  };
+  return (
+    <Sheet onClose={onClose} labelledBy="led-h">
+      <SheetTop id="led-h" title="Sửa khoản đã ghi" onClose={onClose} />
+      <form class="stack" onSubmit={submit} style={{ gap: '14px' }}>
+        <div class="ent-field">
+          <label for="led-label">Nội dung</label>
+          <input id="led-label" class="field" type="text" autocomplete="off" value={label} aria-invalid={err?.field === 'label'} onInput={(e) => { setLabel(e.currentTarget.value); setErr(null); }} />
+        </div>
+        <div class="ent-field">
+          <label for="led-amt">Số tiền</label>
+          <input id="led-amt" class="field num" type="text" inputMode="text" autocomplete="off" placeholder="vd 45 hoặc 1tr2" value={amount} aria-invalid={err?.field === 'amount'} onInput={(e) => { setAmount(e.currentTarget.value); setErr(null); }} />
+        </div>
+        <div class="ent-field">
+          <label for="led-date">Ngày</label>
+          <input id="led-date" class="field" type="date" value={date} aria-invalid={err?.field === 'date'} onInput={(e) => { setDate(e.currentTarget.value); setErr(null); }} />
+          <span class="add-hint gold">{isValidISO(date) ? longDate(date) : 'Chọn ngày'}</span>
+        </div>
+        {err && <p class="add-hint red" role="alert">{err.message}</p>}
+        <button class="btn" type="submit">Lưu</button>
+        <button
+          class="btn gray"
+          type="button"
+          onClick={() => {
+            deleteEntry(row.id);
+            onClose();
+          }}
+        >
+          Xoá khoản này
+        </button>
+      </form>
+    </Sheet>
+  );
 }
 
 // Nhớ đóng/mở các mục giữa các lần đổi tab.
@@ -76,6 +124,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
   // Dòng sổ `st:` của khoản đã có dòng "Đã trả" ở ngày dự kiến thì không hiện lại ở ngày tích (tránh đếm đôi).
   const extra = journal.filter((r) => r.date === selected && !(r.id.startsWith('st:') && (shownOcc.has(r.id.slice(3)) || monthOccIds.has(r.id.slice(3)))));
   const thisMonth = t.slice(0, 7);
+  const [editRow, setEditRow] = useState<JournalRow | null>(null);
 
   return (
     <main class="screen" aria-labelledby="cal-h">
@@ -228,17 +277,33 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
             <span class="r">Chi</span>
           </div>
           {journal.length === 0 && <div class="row l2">Chưa có khoản thu chi nào trong tháng.</div>}
-          {journal.map((r) => (
-            <div class="ledger-row" key={r.id}>
-              <span class="l2">{String(dayNum(r.date)).padStart(2, '0')}/{String(monthNum(month)).padStart(2, '0')}</span>
-              <span>
-                {r.label}
-                {r.note && <span class="l2"> · {r.note}</span>}
-              </span>
-              <span class="r green">{r.thu > 0 ? fmtK(r.thu) : ''}</span>
-              <span class="r red">{r.chi > 0 ? fmtK(r.chi) : ''}</span>
-            </div>
-          ))}
+          {journal.map((r) => {
+            const stItem = r.id.startsWith('st:') ? r.id.slice(3).split(':') : null;
+            const canEdit = isEditableEntry(s, r.id);
+            const go = canEdit
+              ? () => setEditRow(r)
+              : stItem && stItem.length >= 3
+                ? () => onEditItem(stItem[0], stItem.slice(1, -1).join(':'))
+                : null;
+            const cells = (
+              <>
+                <span class="l2">{String(dayNum(r.date)).padStart(2, '0')}/{String(monthNum(month)).padStart(2, '0')}</span>
+                <span>
+                  {r.label}
+                  {r.note && <span class="l2"> · {r.note}</span>}
+                </span>
+                <span class="r green">{r.thu > 0 ? fmtK(r.thu) : ''}</span>
+                <span class="r red">{r.chi > 0 ? fmtK(r.chi) : ''}</span>
+              </>
+            );
+            return go ? (
+              <button type="button" class="ledger-row" key={r.id} style={{ width: '100%', textAlign: 'left', background: 'none', border: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' }} aria-label={`${r.label}. Sửa`} onClick={go}>
+                {cells}
+              </button>
+            ) : (
+              <div class="ledger-row" key={r.id}>{cells}</div>
+            );
+          })}
           {journal.length > 0 && (
             <>
               <div class="ledger-row ledger-total">
@@ -286,6 +351,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
       </section>
         </div>
       </div>
+      {editRow && <LedgerEditSheet s={s} row={editRow} onClose={() => setEditRow(null)} />}
     </main>
   );
 }
