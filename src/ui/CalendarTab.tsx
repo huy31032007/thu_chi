@@ -291,14 +291,14 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
                 <span class="l2">{String(dayNum(r.date)).padStart(2, '0')}/{String(monthNum(month)).padStart(2, '0')}</span>
                 <span>
                   {r.label}
-                  {r.note && <span class="l2"> · {r.note}</span>}
+                  {r.note && <span class="l2 ledger-note">{r.note}</span>}
                 </span>
                 <span class="r green">{r.thu > 0 ? fmtK(r.thu) : ''}</span>
                 <span class="r red">{r.chi > 0 ? fmtK(r.chi) : ''}</span>
               </>
             );
             return go ? (
-              <button type="button" class="ledger-row" key={r.id} style={{ width: '100%', textAlign: 'left', background: 'none', border: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' }} aria-label={`${r.label}. Sửa`} onClick={go}>
+              <button type="button" class="ledger-row tap" key={r.id} aria-label={`${r.label}. Sửa`} onClick={go}>
                 {cells}
               </button>
             ) : (

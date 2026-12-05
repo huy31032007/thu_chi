@@ -151,36 +151,35 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
               );
             })}
           </div>
+          <div class="budget-tags" role="region" aria-labelledby="bud-tags-h">
+            <h2 class="group-h" id="bud-tags-h">
+              Chi ngoài ngân sách · tháng {monthNum(month)}
+            </h2>
+            <div class="card">
+              {byTag.length === 0 && <div class="row l2">Không có khoản chi nào ngoài các nhãn đã có ngân sách.</div>}
+              {byTag.map((o) => {
+                const key = 'tag:' + o.tagId;
+                const share = totalExpense > 0 ? Math.round((o.amount / totalExpense) * 100) : 0;
+                return (
+                  <div key={o.tagId || '__none'}>
+                    <button class="outside-row tag-spend" aria-expanded={!!open[key]} onClick={() => toggle(key)}>
+                      <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
+                      <span class="grow">
+                        {nameOf(o.tagId)} <span class="l2">· {o.count} khoản · {share}% tổng chi</span>
+                      </span>
+                      <span class="num">
+                        <b>{fmtK(o.amount)}</b>
+                      </span>
+                    </button>
+                    {open[key] && <TxnList txns={o.txns} empty="" />}
+                  </div>
+                );
+              })}
+            </div>
+            <p class="group-f">Các nhãn đã có ngân sách nằm ở mục trên. Khoản có nhiều nhãn được tính ở từng nhãn. Chạm một nhãn để xem từng khoản.</p>
+          </div>
         </section>
       </div>
-
-      <section class="group" aria-labelledby="bud-tags-h">
-        <h2 class="group-h" id="bud-tags-h">
-          Chi ngoài ngân sách · tháng {monthNum(month)}
-        </h2>
-        <div class="card">
-          {byTag.length === 0 && <div class="row l2">Không có khoản chi nào ngoài các nhãn đã có ngân sách.</div>}
-          {byTag.map((o) => {
-            const key = 'tag:' + o.tagId;
-            const share = totalExpense > 0 ? Math.round((o.amount / totalExpense) * 100) : 0;
-            return (
-              <div key={o.tagId || '__none'}>
-                <button class="outside-row" style={{ width: '100%', background: 'none', border: 0, font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer' }} aria-expanded={!!open[key]} onClick={() => toggle(key)}>
-                  <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
-                  <span class="grow">
-                    {nameOf(o.tagId)} <span class="l2">· {o.count} khoản · {share}% tổng chi</span>
-                  </span>
-                  <span class="num">
-                    <b>{fmtK(o.amount)}</b>
-                  </span>
-                </button>
-                {open[key] && <TxnList txns={o.txns} empty="" />}
-              </div>
-            );
-          })}
-        </div>
-        <p class="group-f">Các nhãn đã có ngân sách nằm ở mục trên. Khoản có nhiều nhãn được tính ở từng nhãn. Chạm một nhãn để xem từng khoản.</p>
-      </section>
 
       {sheet && <BudgetSheet s={s} month={month} state={sheet} onClose={() => setSheet(null)} />}
     </main>

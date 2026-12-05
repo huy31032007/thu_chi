@@ -1939,6 +1939,15 @@ body:has(.scrim) .toast {
 .ledger { padding: 4px 0; }
 .ledger-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 4.5rem 4.5rem; gap: 8px; padding: 9px 14px; font-size: 0.875rem; border-top: 1px solid var(--line); align-items: baseline; }
 .ledger-row:first-child { border-top: 0; }
+.ledger-note::before { content: ' · '; }
+.ledger-row.tap { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; font-size: 0.875rem; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ledger-row.tap:first-child { border-top: 0; }
+.ledger-row.tap:active { background: var(--fill); }
+.ledger-row.tap:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
+@media (max-width: 480px) {
+  .ledger-note { display: block; font-size: 0.75rem; }
+  .ledger-note::before { content: ''; }
+}
 .ledger-head { font-size: 0.75rem; font-weight: 600; color: var(--label-2); }
 .ledger-total { font-weight: 600; background: var(--fill); }
 .ledger-row .r { text-align: right; font-variant-numeric: tabular-nums; }
@@ -2135,6 +2144,13 @@ html { overflow-x: clip; }
 .outside-list { display: flex; flex-direction: column; gap: 8px; }
 .outside-row { display: flex; align-items: center; gap: 8px; font-size: 0.9375rem; min-height: 40px; }
 .outside-row .text-btn { min-height: 40px; font-size: 0.8125rem; }
+.budget-tags { margin-top: 18px; }
+.budget-tags .card { padding: 4px 0; }
+.outside-row.tag-spend { width: 100%; padding: 6px 14px; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; font-size: 0.9375rem; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.outside-row.tag-spend:first-child { border-top: 0; }
+.outside-row.tag-spend:active { background: var(--fill); }
+.outside-row.tag-spend:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
+.budget-tags .budget-txns { padding: 0 14px 8px; }
 @media (prefers-reduced-motion: reduce) { .bar > span { transition: none; } }
 .budget-txns .grow, .outside-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
