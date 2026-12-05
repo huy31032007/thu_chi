@@ -3,7 +3,7 @@ import { scoreBand, type HLevel } from '../core/health';
 import { fmtK } from '../core/money';
 import { monthHealth } from '../app/health';
 import type { AppState } from '../app/state';
-import { activeDays, eventName, usageTotals } from '../app/usage';
+import { activeDays, combinedUsage, deviceCount, eventName, usageTotals } from '../app/usage';
 import { Sheet, SheetTop } from './common';
 
 const LV_CLASS: Record<HLevel, string> = { good: 'green', mid: 'gold', bad: 'red' };
@@ -12,8 +12,9 @@ const LV_TEXT: Record<HLevel, string> = { good: 'Tốt', mid: 'Trung bình', bad
 /** Tổng kết tháng: chỉ số sức khoẻ dòng tiền (chỉ những chỉ số đủ dữ liệu) + cách bạn dùng app 30 ngày gần nhất. */
 export function HealthSheet({ s, month, onClose }: { s: AppState; month: MonthId; onClose: () => void }) {
   const { input, metrics, score } = monthHealth(s, month);
-  const use = usageTotals(30).filter((u) => u.event.startsWith('tab:') || u.event.startsWith('sheet:'));
-  const days = activeDays(30);
+  const u30 = combinedUsage(s.usage);
+  const use = usageTotals(30, undefined, u30).filter((u) => u.event.startsWith('tab:') || u.event.startsWith('sheet:'));
+  const days = activeDays(30, undefined, u30);
   return (
     <Sheet onClose={onClose} labelledBy="health-h">
       <SheetTop id="health-h" title={`Tổng kết tháng ${monthNum(month)}`} onClose={onClose} />
@@ -71,7 +72,7 @@ export function HealthSheet({ s, month, onClose }: { s: AppState; month: MonthId
           <h2 class="group-h">Bạn dùng app thế nào (30 ngày)</h2>
           <div class="card">
             <div class="row l2" style={{ display: 'block' }}>
-              Mở app {days}/30 ngày. Số đếm chỉ nằm trên máy này, từ lúc cập nhật bản này.
+              Mở app {days}/30 ngày. Gộp {deviceCount(u30)} thiết bị đã đồng bộ, đếm từ lúc cập nhật bản này.
             </div>
             {use.length === 0 && <div class="row l2">Chưa có số liệu.</div>}
             {use.slice(0, 12).map((u) => (

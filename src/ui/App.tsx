@@ -4,6 +4,7 @@ import { monthOf, type ISODate, type MonthId } from '../core/dates';
 import type { PlanItem } from '../core/types';
 import { exportBackup } from '../app/backup';
 import { loadUsage, track } from '../app/usage';
+import { startUsageSync } from '../app/usageSync';
 import type { LinkPayload } from '../app/sync';
 import { sync, syncReady, takeLinkFromUrl } from '../app/syncRuntime';
 import { horizonOccurrences } from '../app/derive';
@@ -68,9 +69,11 @@ export function App() {
     const vis = () => document.visibilityState === 'visible' && track('open');
     document.addEventListener('visibilitychange', vis);
     const off = onCommit(() => track('save'));
+    const stop = startUsageSync();
     return () => {
       document.removeEventListener('visibilitychange', vis);
       off();
+      stop();
     };
   }, []);
   useEffect(() => track(`tab:${tab}`), [tab]);

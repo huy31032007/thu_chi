@@ -105,6 +105,26 @@ export function outsideBudget(budgetTagIds: readonly string[], txns: readonly Sp
   };
 }
 
+export interface TagSpend {
+  /** '' = giao dịch không nhãn. */
+  readonly tagId: string;
+  readonly amount: number;
+  readonly count: number;
+  readonly txns: SpendTxn[];
+}
+
+/**
+ * Tổng đã chi theo từng nhãn (cả nhãn có và chưa có ngân sách), nhiều nhất lên đầu.
+ * Một giao dịch nhiều nhãn được tính ở MỖI nhãn nên tổng các nhãn có thể lớn hơn tổng chi; giao dịch không nhãn nằm ở '' .
+ */
+export function spendByTag(txns: readonly SpendTxn[]): TagSpend[] {
+  const by = new Map<string, SpendTxn[]>();
+  for (const t of txns) for (const id of t.tags.length ? t.tags : ['']) by.set(id, [...(by.get(id) ?? []), t]);
+  return [...by]
+    .map(([tagId, list]) => ({ tagId, amount: list.reduce((a, t) => a + t.amount, 0), count: list.length, txns: list }))
+    .sort((a, b) => b.amount - a.amount || a.tagId.localeCompare(b.tagId));
+}
+
 export interface IncomeRatio {
   /** % chi trên thu (1 chữ số thập phân); null khi chưa có thu mà đã có chi. */
   readonly percent: number | null;

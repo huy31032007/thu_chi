@@ -11,6 +11,7 @@ import { fold } from '../core/money';
 import { foldMonthStatus } from '../core/entries';
 import { foldTuitionStatus } from '../core/sessions';
 import type { Budget } from '../core/budget';
+import { sanitizeSynced, type SyncedUsage } from './usage';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
 export const SCHEMA_VERSION = 7;
@@ -79,6 +80,8 @@ export interface AppState {
   analyses: MonthAnalysis[];
   /** Hạn mức chi theo nhãn từng tháng ("đã chi" luôn tính lại, không lưu). */
   budgets: Budget[];
+  /** Số đếm cách dùng app theo máy (mỗi máy ghi khoá của mình). Chỉ thống kê, không ảnh hưởng tiền. */
+  usage?: SyncedUsage;
   settings: Settings;
 }
 
@@ -684,8 +687,10 @@ export function migrate(raw: unknown): AppState {
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };
-  // 'usage': số đếm cách dùng đi kèm file sao lưu, chỉ thuộc về máy (khoá IndexedDB riêng) → không đưa vào state (state được đồng bộ lên máy chủ).
-  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved', 'usage']) delete (out as unknown as Record<string, unknown>)[k];
+  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete (out as unknown as Record<string, unknown>)[k];
+  const usage = sanitizeSynced(r.usage);
+  if (Object.keys(usage).length) out.usage = usage;
+  else delete out.usage;
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
   // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).

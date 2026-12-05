@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeMetrics, computeScore, sampleSd, type HealthInput, type MonthFlow } from '../src/core/health';
-import { activeDays, usageTotals, type UsageStore } from '../src/app/usage';
+import { mergeStates } from '../src/app/sync';
+import { activeDays, combinedUsage, deviceCount, usageTotals, type UsageStore } from '../src/app/usage';
 import { emptyState, migrate } from '../src/app/migrate';
 
 const K = 1000;
@@ -79,14 +80,30 @@ describe('làm tròn phần trăm không trái với mức', () => {
 });
 
 describe('bộ đếm cách dùng', () => {
-  it('nhập file sao lưu có khoá usage: không lỗi, không đưa số đếm vào state (state được đồng bộ)', () => {
-    const raw = { ...emptyState(), usage: { v: 1, days: { '2026-12-01': { open: 2 } } }, exportedAt: '2026-12-05T00:00:00Z' };
-    const s = migrate(JSON.parse(JSON.stringify(raw)));
-    expect('usage' in s).toBe(false);
+  it('số đếm các máy: migrate giữ dạng đúng, bỏ rác, và không tạo khoá usage khi rỗng', () => {
+    const raw = { ...emptyState(), usage: { dA: { '2026-12-01': { open: 2, bad: -1, str: 'x' } }, dB: 'rác', '': { '2026-12-01': { open: 1 } } } };
+    expect(migrate(JSON.parse(JSON.stringify(raw))).usage).toEqual({ dA: { '2026-12-01': { open: 2 } } });
+    expect('usage' in migrate(JSON.parse(JSON.stringify(emptyState())))).toBe(false);
+  });
+
+  it('đồng bộ: hai máy cùng ghi số đếm (mỗi máy khoá riêng) → gộp ba chiều giữ cả hai', () => {
+    const base = emptyState();
+    const local = { ...base, usage: { dA: { '2026-12-01': { open: 4 } } } };
+    const remote = { ...base, usage: { dB: { '2026-12-01': { open: 6, 'tab:cal': 2 } } } };
+    expect(mergeStates(base, local, remote).usage).toEqual({ dA: { '2026-12-01': { open: 4 } }, dB: { '2026-12-01': { open: 6, 'tab:cal': 2 } } });
+  });
+
+  it('gộp máy này với máy khác, không đếm đôi bản của chính máy này trong dữ liệu đồng bộ', () => {
+    const own: UsageStore = { v: 1, device: 'dA', days: { '2026-12-01': { open: 5 } } };
+    const synced = { dA: { '2026-12-01': { open: 3 } }, dB: { '2026-12-01': { open: 2, 'tab:plan': 1 } } };
+    const u = combinedUsage(synced, own);
+    expect(u.days['2026-12-01']).toEqual({ open: 7, 'tab:plan': 1 });
+    expect(deviceCount(u)).toBe(2);
   });
 
   const store: UsageStore = {
     v: 1,
+    device: 'dA',
     days: {
       '2026-12-01': { open: 2, 'tab:plan': 3 },
       '2026-12-04': { open: 1, 'tab:plan': 1, 'sheet:quick': 5 },
@@ -100,5 +117,15 @@ describe('bộ đếm cách dùng', () => {
       { event: 'tab:plan', count: 4 },
     ].sort((a, b) => b.count - a.count || a.event.localeCompare(b.event)));
     expect(activeDays(30, '2026-12-05', store)).toBe(2);
+  });
+});
+
+import { spendByTag, type SpendTxn } from '../src/core/budget';
+describe('chi theo nhãn', () => {
+  const tx = (id: string, amount: number, tags: string[]): SpendTxn => ({ id, label: id, amount, source: 'quick', tags });
+  it('cộng theo nhãn, nhiều nhãn tính ở từng nhãn, không nhãn = "", nhiều nhất lên đầu', () => {
+    const r = spendByTag([tx('a', 50, ['tag:an']), tx('b', 30, ['tag:an', 'tag:xe']), tx('c', 20, []), tx('d', 10, ['tag:xe'])]);
+    expect(r.map((x) => [x.tagId, x.amount, x.count])).toEqual([['tag:an', 80, 2], ['tag:xe', 40, 2], ['', 20, 1]]);
+    expect(spendByTag([])).toEqual([]);
   });
 });

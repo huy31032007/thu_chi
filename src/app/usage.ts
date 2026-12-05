@@ -5,30 +5,69 @@ import { todayVN, type ISODate } from '../core/dates';
 import { loadRaw, saveRaw } from './storage';
 
 const KEY = 'usage';
-const KEEP_DAYS = 400;
+const KEEP_DAYS = 120;
 
 export type DayCounts = Record<string, number>;
 export interface UsageStore {
   v: 1;
+  /** Mã ngẫu nhiên của máy này (mỗi máy ghi số đếm riêng → hai máy không đè nhau khi đồng bộ). */
+  device: string;
   days: Record<ISODate, DayCounts>;
 }
+/** Số đếm các máy trong dữ liệu đồng bộ: mã máy → ngày → sự kiện → số lần. */
+export type SyncedUsage = Record<string, Record<ISODate, DayCounts>>;
 
-let store: UsageStore = { v: 1, days: {} };
+const newDevice = () => (globalThis.crypto?.randomUUID?.() ?? `d${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`).slice(0, 36);
+
+let store: UsageStore = { v: 1, device: newDevice(), days: {} };
 let loaded = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-function sanitize(raw: unknown): UsageStore {
-  const out: UsageStore = { v: 1, days: {} };
-  const days = (raw as { days?: unknown } | null)?.days;
-  if (!days || typeof days !== 'object') return out;
+function sanitizeDays(days: unknown): Record<ISODate, DayCounts> {
+  const out: Record<ISODate, DayCounts> = {};
+  if (!days || typeof days !== 'object' || Array.isArray(days)) return out;
   for (const [d, counts] of Object.entries(days as Record<string, unknown>)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !counts || typeof counts !== 'object') continue;
     const c: DayCounts = {};
     for (const [k, v] of Object.entries(counts as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) c[k] = Math.floor(v);
-    if (Object.keys(c).length) out.days[d] = c;
+    if (Object.keys(c).length) out[d] = c;
   }
   return out;
 }
+
+/** Làm sạch số đếm các máy đọc từ dữ liệu đồng bộ / file sao lưu (bỏ mọi thứ không phải số đếm). */
+export function sanitizeSynced(raw: unknown): SyncedUsage {
+  const out: SyncedUsage = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [dev, days] of Object.entries(raw as Record<string, unknown>)) {
+    const clean = sanitizeDays(days);
+    if (dev && Object.keys(clean).length) out[dev] = clean;
+  }
+  return out;
+}
+
+function sanitize(raw: unknown): UsageStore {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { device?: unknown; days?: unknown };
+  const device = typeof r.device === 'string' && r.device ? r.device : newDevice();
+  return { v: 1, device, days: sanitizeDays(r.days) };
+}
+
+/** Gộp số đếm máy này (chính xác nhất) với các máy khác trong dữ liệu đồng bộ. Máy này không bị đếm đôi. */
+export function combinedUsage(synced: SyncedUsage | undefined, own: UsageStore = store): UsageStore {
+  const days: Record<ISODate, DayCounts> = {};
+  const add = (d: Record<ISODate, DayCounts>) => {
+    for (const [date, counts] of Object.entries(d)) {
+      const cur = (days[date] ??= {});
+      for (const [k, v] of Object.entries(counts)) cur[k] = (cur[k] ?? 0) + v;
+    }
+  };
+  add(own.days);
+  let devices = 1;
+  for (const [dev, d] of Object.entries(synced ?? {})) if (dev !== own.device) (add(d), devices++);
+  return { v: 1, device: own.device, days, devices } as UsageStore & { devices: number };
+}
+
+export const deviceCount = (u: UsageStore): number => (u as UsageStore & { devices?: number }).devices ?? 1;
 
 function prune(s: UsageStore): void {
   const ds = Object.keys(s.days).sort();
@@ -54,7 +93,7 @@ export async function loadUsage(): Promise<void> {
   }
   store = saved;
   loaded = true;
-  schedule();
+  schedule(); // ghi cả mã máy lần đầu
 }
 
 /** Ghi một sự kiện cho hôm nay (giờ VN). Không bao giờ ném lỗi. */

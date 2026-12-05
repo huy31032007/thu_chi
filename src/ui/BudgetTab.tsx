@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { budgetLines, effectiveBudgets, fmtPct, incomeRatio, outsideBudget, parseLimit, type BudgetLine, type SpendTxn } from '../core/budget';
+import { budgetLines, effectiveBudgets, fmtPct, incomeRatio, outsideBudget, parseLimit, spendByTag, type BudgetLine, type SpendTxn } from '../core/budget';
 import { addMonths, ddmm, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK, speakVnd } from '../core/money';
 import { cleanTagName, tagIdOf } from '../core/tags';
@@ -42,6 +42,8 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
     budgets.map((b) => b.tagId),
     txns,
   );
+  const byTag = spendByTag(txns);
+  const budgetOf = new Map(budgets.map((b) => [b.tagId, b.limit]));
   const allocated = budgets.reduce((a, b) => a + b.limit, 0);
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const isCurrent = month === t.slice(0, 7);
@@ -189,6 +191,36 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
           )}
         </section>
       </div>
+
+      <section class="group" aria-labelledby="bud-tags-h">
+        <h2 class="group-h" id="bud-tags-h">
+          Đã chi theo nhãn · tháng {monthNum(month)}
+        </h2>
+        <div class="card">
+          {byTag.length === 0 && <div class="row l2">Chưa có khoản chi nào trong tháng.</div>}
+          {byTag.map((o) => {
+            const key = 'tag:' + o.tagId;
+            const limit = o.tagId ? budgetOf.get(o.tagId) : undefined;
+            const share = totalExpense > 0 ? Math.round((o.amount / totalExpense) * 100) : 0;
+            return (
+              <div key={o.tagId || '__none'}>
+                <button class="outside-row" style={{ width: '100%', background: 'none', border: 0, font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer' }} aria-expanded={!!open[key]} onClick={() => toggle(key)}>
+                  <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
+                  <span class="grow">
+                    {nameOf(o.tagId)} <span class="l2">· {o.count} khoản · {share}% tổng chi</span>
+                  </span>
+                  <span class="num">
+                    <b>{fmtK(o.amount)}</b>
+                    {limit ? <span class="l2"> / {fmtK(limit)}</span> : null}
+                  </span>
+                </button>
+                {open[key] && <TxnList txns={o.txns} empty="" />}
+              </div>
+            );
+          })}
+        </div>
+        <p class="group-f">Khoản có nhiều nhãn được tính ở từng nhãn nên cộng các dòng có thể lớn hơn tổng chi {fmtK(totalExpense)}. Chạm một nhãn để xem từng khoản.</p>
+      </section>
 
       {sheet && <BudgetSheet s={s} month={month} state={sheet} onClose={() => setSheet(null)} />}
     </main>
