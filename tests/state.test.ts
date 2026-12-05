@@ -82,10 +82,10 @@ import {
   addItemEntry,
   applyMonthClose,
   monthClose,
+  deleteEntry,
   receiveExtra,
   toggleEntryReceived,
   toggleSplitRow,
-  unreceiveExtra,
 } from '../src/app/state';
 
 describe('chốt tháng với buổi con', () => {
@@ -138,27 +138,19 @@ describe('chốt tháng với buổi con', () => {
 
 describe('tiền về ngoài kế hoạch + bảng chia (không còn quỹ dự phòng)', () => {
   const T = '2026-12-10';
-  it('bảng chia chỉ có hàng chứng khoán; chuyển/bỏ chuyển cộng trừ số dư đúng', () => {
+  it('tiền về chỉ cộng vào số dư, không tạo bảng chia; xoá bút toán trả lại số dư', () => {
     const items = [
       makePlanItem({ section: 'income', sourceText: 'lương', label: 'lương', unitAmount: 5000 * K, quantity: 1, amount: 5000 * K }, 'sal'),
       makePlanItem({ section: 'allocation', sourceText: 'Chứng khoán', label: 'Chứng khoán', unitAmount: 0, quantity: 1, amount: 0 }, 'ck'),
     ].map((i) => (i.section === 'allocation' ? { ...i, isRemainder: true } : { ...i, dateRule: { kind: 'none' as const } }));
     applyRemoteState({ ...emptyState(), balance: 1_000 * K, balanceSetAt: '2026-12-01', months: { '2026-12': { id: '2026-12', items } } });
-    const occId = receiveExtra('thưởng', 1_000 * K, T);
+    const id = receiveExtra('thưởng', 1_000 * K, T);
     let s = getState();
-    const sp = s.splits[occId];
-    expect(sp.rows.some((r) => (r.kind as string) === 'buffer')).toBe(false);
+    expect(s.splits).toEqual({});
     expect(s.balance).toBe(2_000 * K);
-    const stocks = sp.rows.find((r) => r.kind === 'stocks');
-    if (stocks) {
-      toggleSplitRow(occId, stocks.key, T);
-      expect(getState().balance).toBe(2_000 * K - stocks.amount);
-      toggleSplitRow(occId, stocks.key, T);
-      expect(getState().balance).toBe(2_000 * K);
-    }
-    unreceiveExtra(occId);
+    deleteEntry(id);
     s = getState();
-    expect([s.balance, s.splits[occId], s.ledger.length]).toEqual([1_000 * K, undefined, 0]);
+    expect([s.balance, s.ledger.length]).toEqual([1_000 * K, 0]);
   });
 
   it('dữ liệu cũ đã migrate: hàng chia "buffer" (nay là chứng khoán) bỏ-chuyển gỡ đúng bút toán, số dư trả lại', () => {

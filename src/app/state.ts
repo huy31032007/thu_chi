@@ -519,17 +519,17 @@ export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
       status: { ...st.status, [occ.id]: { state: 'done', amount: paid, at: t } },
       balance: st.balance + sign * paid,
     };
-    return occ.section === 'income' ? buildSplit(next, occ, paid, st.balance, t) : next;
+    // Tiền về chỉ cộng vào số dư, không tự chia vào các khoản (không tạo bảng chia).
+    return next;
   });
-  return occ.section === 'income';
+  return false;
 }
 
-/** Tiền về ngoài kế hoạch: ghi bút toán và tạo bảng chia. Trả về id bảng chia. */
+/** Tiền về ngoài kế hoạch: chỉ ghi bút toán, cộng vào số dư (không chia). Trả về id bút toán. */
 export function receiveExtra(label: string, amount: number, t: ISODate): string {
   const e = { kind: 'income' as const, id: newId(), date: t, monthId: monthOf(t), amount, label };
-  const occ = extraOccurrence(e.id, label, amount, t);
-  commit(`Đã ghi tiền về: ${label}.`, (st) => buildSplit(addEntry(st, e), occ, amount, st.balance, t, e.id));
-  return occ.id;
+  commit(`Đã ghi tiền về: ${label}.`, (st) => addEntry(st, e));
+  return e.id;
 }
 
 /** Lần phát sinh "ảo" cho tiền về ngoài kế hoạch (id `extra:<entryId>`), dùng để tạo bảng chia. */
