@@ -5,9 +5,52 @@ import type { LedgerEntry, PlanItem, SessionLog } from './types';
 
 export const MAX_SESSIONS_PER_ITEM = 200;
 
-export function makeSession(id: string, itemId: string, monthId: MonthId, date: ISODate, count = 1): SessionLog {
+export function makeSession(id: string, itemId: string, monthId: MonthId, date: ISODate, count = 1, rate?: number): SessionLog {
   if (!Number.isInteger(count) || count <= 0) throw new RangeError('Số buổi phải là số nguyên dương');
-  return { id, itemId, monthId, date, count };
+  if (rate !== undefined && (!Number.isSafeInteger(rate) || rate < 0)) throw new RangeError('Đơn giá buổi phải là số nguyên không âm');
+  return rate === undefined ? { id, itemId, monthId, date, count } : { id, itemId, monthId, date, count, rate };
+}
+
+/** Tiền của một lần ghi buổi: đơn giá đã chốt lúc ghi (nếu thiếu, dùng đơn giá hiện tại của khoản) × số buổi. */
+export function logAmount(l: SessionLog, unitAmount: number): number {
+  return (l.rate ?? unitAmount) * l.count;
+}
+
+const unitOf = (items: readonly Pick<PlanItem, 'id' | 'unitAmount'>[]) => {
+  const m = new Map<string, number>();
+  for (const it of items) m.set(it.id, it.unitAmount);
+  return m;
+};
+
+/** Tiền các buổi đã ghi trong một tháng, theo từng khoản (theo đơn giá đã chốt). */
+export function sessionAmountMap(logs: readonly SessionLog[], items: readonly Pick<PlanItem, 'id' | 'unitAmount'>[], monthId: MonthId): Record<string, number> {
+  const unit = unitOf(items);
+  const out: Record<string, number> = {};
+  for (const l of logs) if (l.monthId === monthId) out[l.itemId] = (out[l.itemId] ?? 0) + logAmount(l, unit.get(l.itemId) ?? 0);
+  return out;
+}
+
+/** Tiền các buổi chưa nộp (mọi tháng), theo từng khoản (theo đơn giá đã chốt). */
+export function unpaidAmountMap(logs: readonly SessionLog[], ledger: readonly LedgerEntry[], items: readonly Pick<PlanItem, 'id' | 'unitAmount'>[]): Record<string, number> {
+  const unit = unitOf(items);
+  const paid = paidSessionIds(ledger);
+  const out: Record<string, number> = {};
+  for (const l of logs) if (!paid.has(l.id)) out[l.itemId] = (out[l.itemId] ?? 0) + logAmount(l, unit.get(l.itemId) ?? 0);
+  return out;
+}
+
+/** Chọn các buổi chưa nộp cũ nhất (tối đa `upTo` buổi nếu có) và tổng tiền theo đơn giá đã chốt của từng buổi. */
+export function pickTuition(unpaid: readonly SessionLog[], it: Pick<PlanItem, 'unitAmount'>, upTo?: number): { logs: SessionLog[]; count: number; amount: number } {
+  const logs: SessionLog[] = [];
+  let count = 0;
+  let amount = 0;
+  for (const l of [...unpaid].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (upTo !== undefined && count + l.count > upTo) break;
+    logs.push(l);
+    count += l.count;
+    amount += logAmount(l, it.unitAmount);
+  }
+  return { logs, count, amount };
 }
 
 /** Tổng số buổi đã ghi của từng khoản trong một tháng (itemId → số buổi). */
@@ -26,16 +69,26 @@ export function plannedSessions(it: Pick<PlanItem, 'quantity'>): number {
 }
 
 /**
- * Áp số buổi thực tế vào kế hoạch: khoản theo buổi có tiền = đơn giá × max(dự kiến, thực tế),
- * và mang `sessionsDone` để hiển thị. Khoản khác giữ nguyên tham chiếu; không có gì đổi thì trả lại đúng mảng cũ.
+ * Áp số buổi thực tế vào kế hoạch và mang `sessionsDone` để hiển thị.
+ * Khoản "trả sau": tiền = Σ tiền các buổi chưa nộp (đơn giá đã chốt). Khoản khác: Σ tiền buổi của tháng + đơn giá × số buổi dự kiến còn thiếu.
+ * `doneAmt`/`unpaidAmt` là tiền theo đơn giá đã chốt; thiếu thì dùng đơn giá hiện tại × số buổi.
+ * Khoản khác giữ nguyên tham chiếu; không có gì đổi thì trả lại đúng mảng cũ.
  */
-export function applySessions(items: PlanItem[], done: Readonly<Record<string, number>>, unpaid: Readonly<Record<string, number>> = {}): PlanItem[] {
+export function applySessions(
+  items: PlanItem[],
+  done: Readonly<Record<string, number>>,
+  unpaid: Readonly<Record<string, number>> = {},
+  doneAmt?: Readonly<Record<string, number>>,
+  unpaidAmt?: Readonly<Record<string, number>>,
+): PlanItem[] {
   let changed = false;
   const out = items.map((it) => {
     if (!it.bySession) return it;
     // Học trước, trả sau: đếm các buổi chưa nộp (mọi tháng); nộp xong số này về 0.
     const d = paysNextMonth(it) ? (unpaid[it.id] ?? 0) : (done[it.id] ?? 0);
-    const amount = paysNextMonth(it) ? it.unitAmount * d : it.unitAmount * Math.max(plannedSessions(it), d);
+    const amount = paysNextMonth(it)
+      ? (unpaidAmt?.[it.id] ?? it.unitAmount * d)
+      : (doneAmt?.[it.id] ?? it.unitAmount * d) + it.unitAmount * Math.max(0, plannedSessions(it) - d);
     if (it.sessionsDone === d && it.amount === amount) return it;
     changed = true;
     return { ...it, amount, sessionsDone: d };
@@ -64,9 +117,11 @@ export function unpaidSessionsMap(logs: readonly SessionLog[], ledger: readonly 
   return out;
 }
 
-/** Tiền của các buổi đã diễn ra (đơn giá × số buổi thực tế). */
-export function earnedOf(it: Pick<PlanItem, 'unitAmount' | 'sessionsDone' | 'bySession'>): number {
-  return it.bySession ? it.unitAmount * (it.sessionsDone ?? 0) : 0;
+/** Tiền của các buổi đã diễn ra (theo đơn giá đã chốt): lấy từ `amount` đã áp buổi, bỏ phần buổi dự kiến còn thiếu. */
+export function earnedOf(it: Pick<PlanItem, 'unitAmount' | 'sessionsDone' | 'bySession' | 'section' | 'quantity' | 'amount'>): number {
+  if (!it.bySession) return 0;
+  if (paysNextMonth(it)) return it.amount;
+  return it.amount - it.unitAmount * Math.max(0, plannedSessions(it) - (it.sessionsDone ?? 0));
 }
 
 /**

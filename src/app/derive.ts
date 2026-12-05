@@ -20,7 +20,7 @@ import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
 import { computeMonth, type MonthSummary } from '../core/engine';
 import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
 import { applyEntries } from '../core/entries';
-import { applySessions, sessionsDoneMap, unpaidSessionsMap } from '../core/sessions';
+import { applySessions, sessionAmountMap, sessionsDoneMap, unpaidAmountMap, unpaidSessionsMap } from '../core/sessions';
 import type { PlanItem } from '../core/types';
 import type { SpendTxn } from '../core/budget';
 import { EDU_TAG_ID, matchesTag } from '../core/planView';
@@ -56,7 +56,17 @@ export function effectiveItems(s: AppState, m: MonthId): PlanItem[] {
     }
     // Khoản chi theo buổi (đi học): tiền tự nhảy lên theo số buổi đã ghi trong tháng.
     // Khoản thu có buổi con: tiền = tổng các buổi con của tháng.
-    return applyEntries(applySessions(base, sessionsDoneMap(s.sessions, m), unpaidSessionsMap(s.sessions, s.ledger)), s.entries, m);
+    return applyEntries(
+      applySessions(
+        base,
+        sessionsDoneMap(s.sessions, m),
+        unpaidSessionsMap(s.sessions, s.ledger),
+        sessionAmountMap(s.sessions, base, m),
+        unpaidAmountMap(s.sessions, s.ledger, base),
+      ),
+      s.entries,
+      m,
+    );
   });
 }
 

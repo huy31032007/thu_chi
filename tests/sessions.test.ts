@@ -4,7 +4,7 @@ import { computeMonth } from '../src/core/engine';
 import { isEducationLabel } from '../src/core/classify';
 import { parseLine } from '../src/core/parser/line';
 import { autoSession, GROUP_EXPENSE_EDU, GROUP_INCOME_EDU, DEFAULT_GROUPS, isEduGroup, makePlanItem, toGrouped, withEducationGroups } from '../src/core/plan';
-import { applySessions, makeSession, remapSessions, removeLatestSession, sessionsDoneMap } from '../src/core/sessions';
+import { applySessions, logAmount, makeSession, sessionAmountMap, unpaidAmountMap, remapSessions, removeLatestSession, sessionsDoneMap } from '../src/core/sessions';
 import type { PlanItem } from '../src/core/types';
 
 const K = 1000;
@@ -141,5 +141,36 @@ describe('dòng tiền với chi theo buổi (đi học)', () => {
   it('khoản thu thường: số tiền nhận = số tiền kế hoạch', () => {
     const o = generateOccurrences([{ ...item('bố cho', 1600 * K, 1, {}, 'income'), dateRule: { kind: 'day', day: 5 } }], '2026-12')[0];
     expect(o.amount).toBe(1600 * K);
+  });
+});
+
+describe('đơn giá chốt theo buổi (rate)', () => {
+  const it0 = { ...item('học', 100 * K, 0), bySession: true, groupId: GROUP_EXPENSE_EDU };
+  const run = (items: typeof it0[], logs: ReturnType<typeof makeSession>[], ledger: never[] = []) =>
+    applySessions(items, sessionsDoneMap(logs, '2026-12'), {}, sessionAmountMap(logs, items, '2026-12'), unpaidAmountMap(logs, ledger, items));
+
+  it('đổi đơn giá sau khi ghi không đổi tiền buổi đã ghi; buổi mới theo giá mới; cộng đúng giá trộn', () => {
+    const logs = [makeSession('a', 'học', '2026-12', '2026-12-01', 2, 100 * K)];
+    const dear = { ...it0, unitAmount: 150 * K };
+    expect(run([dear], logs)[0].amount).toBe(200 * K);
+    logs.push(makeSession('b', 'học', '2026-12', '2026-12-05', 1, 150 * K));
+    expect(run([dear], logs)[0].amount).toBe(350 * K);
+  });
+
+  it('khoản trả sau: tiền buổi chưa nộp dùng giá chốt, buổi đã nộp không tính', () => {
+    const logs = [makeSession('a', 'học', '2026-11', '2026-11-01', 2, 100 * K), makeSession('b', 'học', '2026-12', '2026-12-01', 1, 150 * K)];
+    const dear = { ...it0, unitAmount: 150 * K };
+    const ledger = [{ kind: 'expense', id: 'p', date: '2026-11-30', monthId: '2026-11', amount: 200 * K, label: 'x', sourceText: 'x', sessionIds: ['a'] }] as never[];
+    expect(unpaidAmountMap(logs, ledger, [dear])).toEqual({ học: 150 * K });
+    expect(applySessions([dear], {}, { học: 1 }, {}, unpaidAmountMap(logs, ledger, [dear]))[0].amount).toBe(150 * K);
+  });
+
+  it('log cũ không có rate dùng đơn giá hiện tại; planned còn thiếu tính theo đơn giá', () => {
+    const l = makeSession('a', 'học', '2026-12', '2026-12-01');
+    expect(l.rate).toBeUndefined();
+    expect(logAmount(l, 80 * K)).toBe(80 * K);
+    expect(run([{ ...it0, section: 'income', quantity: 4 }], [l])[0].amount).toBe(100 * K + 3 * 100 * K);
+    const locked = makeSession('b', 'học', '2026-12', '2026-12-01', 1, 60 * K);
+    expect(run([{ ...it0, section: 'income', quantity: 4 }], [locked])[0].amount).toBe(60 * K + 300 * K);
   });
 });

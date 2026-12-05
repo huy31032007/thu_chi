@@ -11,7 +11,7 @@ import { closeMonth as computeClose } from '../core/rollover';
 import { budgetId, type Budget } from '../core/budget';
 import { extractTags, tagIdOf, withTags } from '../core/tags';
 import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
-import { makeSession, MAX_SESSIONS_PER_ITEM, paysNextMonth, remapSessions, removeLatestSession, sessionsDoneMap, unpaidSessions } from '../core/sessions';
+import { makeSession, MAX_SESSIONS_PER_ITEM, paysNextMonth, pickTuition, remapSessions, removeLatestSession, sessionsDoneMap, unpaidSessions } from '../core/sessions';
 import { matchesTag } from '../core/planView';
 import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, Tag, WalletTag } from '../core/types';
 import { track } from './usage';
@@ -403,7 +403,9 @@ function sessionDate(m: MonthId, t: ISODate): ISODate {
 export function addSession(itemId: string, label: string, m: MonthId, t: ISODate, count = 1): boolean {
   const done = sessionsDoneMap(state.sessions, m)[itemId] ?? 0;
   if (done + count > MAX_SESSIONS_PER_ITEM) return false;
-  const log = makeSession(newId(), itemId, m, sessionDate(m, t), count);
+  // Chốt đơn giá 1 buổi lúc ghi: đổi đơn giá sau này không làm đổi tiền buổi đã ghi.
+  const rate = findItem(m, itemId)?.unitAmount;
+  const log = makeSession(newId(), itemId, m, sessionDate(m, t), count, rate);
   commit(`Đã ghi ${count} buổi ${label}.`, (st) => ({ ...st, sessions: [...st.sessions, log] }));
   return true;
 }
@@ -1109,16 +1111,8 @@ export function deleteBudget(m: MonthId, tagId: string) {
 export function payTuition(itemId: string, m: MonthId, t: ISODate, upTo?: number, note?: string): { ok: true; amount: number; count: number } | { ok: false; message: string } {
   const it = findItem(m, itemId);
   if (!it || !paysNextMonth(it)) return { ok: false, message: 'Không tìm thấy khoản học phí' };
-  // Nộp các buổi cũ trước; `upTo` = số buổi muốn nộp lần này (mặc định tất cả).
-  const all = [...unpaidSessions(state.sessions, state.ledger, itemId)].sort((a, b) => a.date.localeCompare(b.date));
-  const logs: typeof all = [];
-  let count = 0;
-  for (const l of all) {
-    if (upTo !== undefined && count + l.count > upTo) break;
-    logs.push(l);
-    count += l.count;
-  }
-  const amount = it.unitAmount * count;
+  // Nộp các buổi cũ trước; `upTo` = số buổi muốn nộp lần này (mặc định tất cả). Tiền = Σ tiền đã chốt của từng buổi.
+  const { logs, count, amount } = pickTuition(unpaidSessions(state.sessions, state.ledger, itemId), it, upTo);
   if (count <= 0 || amount <= 0) return { ok: false, message: 'Chưa có buổi nào cần nộp' };
   const groups = monthGroups(state, m);
   const tags = [...(it.tags ?? [])];

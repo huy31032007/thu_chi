@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { fmtK, speakVnd } from '../core/money';
 import { ddmm, type ISODate, type MonthId } from '../core/dates';
-import { paysNextMonth } from '../core/sessions';
+import { paysNextMonth, pickTuition, unpaidSessions } from '../core/sessions';
 import type { PlanItem } from '../core/types';
 import { deleteEntry, payTuition, setPaymentNote, toggleItemReceived, tuitionPayments, type AppState } from '../app/state';
 import { Check, haptic, IconChevron, IconTrash, NoteNum, Sheet, SheetTop } from './common';
@@ -42,6 +42,7 @@ export function ExpenseRow({
   const [editNote, setEditNote] = useState<string | null>(null);
   const payments = arrears ? tuitionPayments(s, it.id) : [];
   const unpaid = it.sessionsDone ?? 0;
+  const payAmount = arrears ? pickTuition(unpaidSessions(s.sessions, s.ledger, it.id), it, payCount).amount : 0;
   const done = arrears ? false : s.status[`${month}:${it.id}:0`]?.state === 'done';
 
   return (
@@ -160,8 +161,8 @@ export function ExpenseRow({
             </label>
             <div class="day-total">
               <span>Nộp hôm nay ({ddmm(t)})</span>
-              <span class="v red" aria-label={speakVnd(it.unitAmount * payCount)}>
-                {fmtK(it.unitAmount * payCount)}
+              <span class="v red" aria-label={speakVnd(payAmount)}>
+                {fmtK(payAmount)}
               </span>
             </div>
           </div>
@@ -177,7 +178,7 @@ export function ExpenseRow({
               }
             }}
           >
-            Xác nhận đã nộp {fmtK(it.unitAmount * payCount)}
+            Xác nhận đã nộp {fmtK(payAmount)}
           </button>
           <button class="btn gray" onClick={() => setConfirm(false)}>
             Huỷ
