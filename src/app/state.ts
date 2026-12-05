@@ -519,17 +519,17 @@ export function toggleOccurrence(occ: Occurrence, t: ISODate): boolean {
       status: { ...st.status, [occ.id]: { state: 'done', amount: paid, at: t } },
       balance: st.balance + sign * paid,
     };
-    return occ.section === 'income' ? buildSplit(next, occ, paid, st.balance, t) : next;
+    // Tiền về chỉ cộng vào số dư, không tự chia vào các khoản (không tạo bảng chia).
+    return next;
   });
-  return occ.section === 'income';
+  return false;
 }
 
-/** Tiền về ngoài kế hoạch: ghi bút toán và tạo bảng chia. Trả về id bảng chia. */
+/** Tiền về ngoài kế hoạch: chỉ ghi bút toán, cộng vào số dư (không chia). Trả về id bút toán. */
 export function receiveExtra(label: string, amount: number, t: ISODate): string {
   const e = { kind: 'income' as const, id: newId(), date: t, monthId: monthOf(t), amount, label };
-  const occ = extraOccurrence(e.id, label, amount, t);
-  commit(`Đã ghi tiền về: ${label}.`, (st) => buildSplit(addEntry(st, e), occ, amount, st.balance, t, e.id));
-  return occ.id;
+  commit(`Đã ghi tiền về: ${label}.`, (st) => addEntry(st, e));
+  return e.id;
 }
 
 /** Lần phát sinh "ảo" cho tiền về ngoài kế hoạch (id `extra:<entryId>`), dùng để tạo bảng chia. */
@@ -814,6 +814,36 @@ export function addQuickExpense(
     const { tags, ids } = withTags(st.tags, all);
     const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids, groupId });
     return { ...addEntry(st, e), tags };
+  });
+  return { ok: true };
+}
+
+/** Các dòng sổ sửa được: chi nhanh (trừ nộp học phí) và tiền về ngoài kế hoạch chưa có bảng chia. Buổi `ent:` do buổi quản lý. */
+export function isEditableEntry(s: AppState, id: string): boolean {
+  const e = s.ledger.find((x) => x.id === id);
+  if (!e || id.startsWith('ent:')) return false;
+  if (e.kind === 'expense') return !e.paysItemId;
+  if (e.kind === 'income') return !Object.values(s.splits).some((sp) => sp.extraEntryId === id);
+  return false;
+}
+
+/** Sửa nhãn / số tiền / ngày của một dòng sổ (số dư tự cập nhật theo chênh lệch). */
+export function updateLedgerEntry(id: string, patch: { label: string; amountText: string; date: ISODate }): { ok: true } | { ok: false; field: 'label' | 'amount' | 'date'; message: string } {
+  if (!isEditableEntry(state, id)) return { ok: false, field: 'amount', message: 'Dòng này không sửa trực tiếp được' };
+  const label = patch.label.replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!label) return { ok: false, field: 'label', message: 'Nhập nội dung' };
+  if (!isValidISO(patch.date)) return { ok: false, field: 'date', message: 'Chọn ngày hợp lệ' };
+  const r = parseAmount(patch.amountText);
+  if (!r.ok) return { ok: false, field: 'amount', message: r.message };
+  if (r.amount <= 0) return { ok: false, field: 'amount', message: 'Số tiền phải lớn hơn 0' };
+  commit('Đã sửa khoản.', (st) => {
+    const idx = st.ledger.findIndex((x) => x.id === id);
+    const old = st.ledger[idx];
+    if (idx < 0 || (old.kind !== 'expense' && old.kind !== 'income')) return st;
+    const upd = { ...old, label, amount: r.amount, date: patch.date, monthId: monthOf(patch.date) } as LedgerEntry;
+    const ledger = st.ledger.slice();
+    ledger[idx] = upd;
+    return { ...st, ledger, balance: st.balance - balanceEffect(old) + balanceEffect(upd) };
   });
   return { ok: true };
 }

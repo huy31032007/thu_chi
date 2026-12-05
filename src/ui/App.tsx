@@ -140,9 +140,9 @@ export function App() {
             onReceive={(o) => {
               haptic();
               toggleOccurrence(o, t);
-              setSheet({ kind: 'split', occId: o.id });
+              close();
             }}
-            onExtra={(occId) => setSheet({ kind: 'split', occId })}
+            onExtra={close}
           />
         );
       case 'item': {
