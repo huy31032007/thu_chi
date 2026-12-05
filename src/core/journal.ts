@@ -15,6 +15,8 @@ export interface JournalRow {
   chi: number;
   /** Ghi chú ngắn về nguồn: "kế hoạch", "chi nhanh", "chứng khoán"... */
   note?: string;
+  /** Loại dòng: để tổng kết bỏ chuyển chứng khoán và điều chỉnh đối soát khỏi thu/chi tiêu dùng. */
+  kind?: 'expense' | 'income' | 'transfer' | 'adjust' | 'plan';
 }
 
 export interface JournalInput {
@@ -32,17 +34,17 @@ export function buildJournal(i: JournalInput): JournalRow[] {
     if (!e.date.startsWith(i.month)) continue;
     switch (e.kind) {
       case 'expense':
-        rows.push({ id: e.id, date: e.date, label: e.label, thu: 0, chi: e.amount, note: e.paysItemId ? 'nộp học phí' : 'chi nhanh' });
+        rows.push({ id: e.id, date: e.date, label: e.label, thu: 0, chi: e.amount, note: e.paysItemId ? 'nộp học phí' : 'chi nhanh', kind: 'expense' });
         break;
       case 'income':
-        rows.push({ id: e.id, date: e.date, label: e.label, thu: e.amount, chi: 0 });
+        rows.push({ id: e.id, date: e.date, label: e.label, thu: e.amount, chi: 0, kind: 'income' });
         break;
       case 'transfer':
-        rows.push({ id: e.id, date: e.date, label: 'Chuyển chứng khoán', thu: 0, chi: e.amount, note: e.note });
+        rows.push({ id: e.id, date: e.date, label: 'Chuyển chứng khoán', thu: 0, chi: e.amount, note: e.note, kind: 'transfer' });
         break;
       case 'adjust':
-        if (e.delta > 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: e.delta, chi: 0 });
-        else if (e.delta < 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: 0, chi: -e.delta });
+        if (e.delta > 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: e.delta, chi: 0, kind: 'adjust' });
+        else if (e.delta < 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: 0, chi: -e.delta, kind: 'adjust' });
         break;
       default:
         break;
@@ -60,6 +62,7 @@ export function buildJournal(i: JournalInput): JournalRow[] {
       label: it.label,
       thu: it.section === 'income' ? st.amount : 0,
       chi: it.section === 'expense' ? st.amount : 0,
+      kind: 'plan',
     });
   }
   return rows.map((r, n) => ({ r, n })).sort((a, b) => a.r.date.localeCompare(b.r.date) || a.n - b.n).map((x) => x.r);

@@ -17,6 +17,7 @@ interface Props {
   onEditItem: (monthId: MonthId, itemId: string) => void;
   onAddOnDay: (d: ISODate) => void;
   onAnalysis: (m: MonthId) => void;
+  onHealth: (m: MonthId) => void;
 }
 
 interface DayRow {
@@ -76,7 +77,7 @@ function LedgerEditSheet({ s, row, onClose }: { s: AppState; row: JournalRow; on
 // Nhớ đóng/mở các mục giữa các lần đổi tab.
 let closedMemo: Record<string, boolean> = {};
 
-export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay, onAnalysis }: Props) {
+export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, onAddOnDay, onAnalysis, onHealth }: Props) {
   const mode: Mode = 'normal';
   const [closed, setClosed] = useState<Record<string, boolean>>(closedMemo);
   const toggleSec = (k: string) =>
@@ -321,6 +322,17 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
             </>
           )}
         </div>}
+      </section>
+      <section class="group" aria-label="Tổng kết tháng">
+        <div class="card">
+          <button class="row" onClick={() => onHealth(month)}>
+            <span class="grow">
+              <span class="t">Tổng kết tháng {monthNum(month)}</span>
+              <span class="s">Điểm dòng tiền, tiết kiệm, ngân sách, cách bạn dùng app</span>
+            </span>
+            <IconChevron />
+          </button>
+        </div>
       </section>
       <section class="group" aria-label="Phân tích các tháng">
         <h2 class="group-h">

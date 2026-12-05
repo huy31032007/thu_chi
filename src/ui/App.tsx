@@ -3,6 +3,7 @@ import type { Occurrence } from '../core/cashflow';
 import { monthOf, type ISODate, type MonthId } from '../core/dates';
 import type { PlanItem } from '../core/types';
 import { exportBackup } from '../app/backup';
+import { loadUsage, track } from '../app/usage';
 import type { LinkPayload } from '../app/sync';
 import { sync, syncReady, takeLinkFromUrl } from '../app/syncRuntime';
 import { horizonOccurrences } from '../app/derive';
@@ -11,6 +12,7 @@ import { AddDaySheet, CloseMonthSheet, DeficitSheet, InflowSheet, QuickSheet, Re
 import { AnalysisSheet } from './AnalysisSheet';
 import { BudgetTab } from './BudgetTab';
 import { CalendarTab } from './CalendarTab';
+import { HealthSheet } from './HealthSheet';
 import { haptic, IconBudget, IconCal, IconPlan, IconToday } from './common';
 import { ItemSheet } from './ItemSheet';
 import { PasteSheet } from './PasteSheet';
@@ -32,6 +34,7 @@ type SheetState =
   | { kind: 'deficit' }
   | { kind: 'close' }
   | { kind: 'analysis'; month: MonthId }
+  | { kind: 'health'; month: MonthId }
   | { kind: 'addDay'; date: ISODate };
 
 interface Toast {
@@ -57,6 +60,23 @@ export function App() {
     setToast({ text, token });
     toastTimer.current = setTimeout(() => setToast(null), 5000);
   };
+
+  // Bộ đếm cách dùng (chỉ trên máy): mở app, mở tab, mở bảng, lần lưu.
+  useEffect(() => {
+    void loadUsage();
+    track('open');
+    const vis = () => document.visibilityState === 'visible' && track('open');
+    document.addEventListener('visibilitychange', vis);
+    const off = onCommit(() => track('save'));
+    return () => {
+      document.removeEventListener('visibilitychange', vis);
+      off();
+    };
+  }, []);
+  useEffect(() => track(`tab:${tab}`), [tab]);
+  useEffect(() => {
+    if (sheet) track(`sheet:${sheet.kind}`);
+  }, [sheet?.kind]);
 
   // Mở app bằng link kết nối (#sync=…) → mở sẵn Cài đặt và tự kết nối.
   useEffect(() => {
@@ -129,6 +149,8 @@ export function App() {
         return <CloseMonthSheet s={s} t={t} month={planMonth} onClose={close} onAnalyze={(m) => setSheet({ kind: 'analysis', month: m })} />
       case 'analysis':
         return <AnalysisSheet s={s} t={t} month={sheet.month} onClose={close} onToast={(m) => showToast(m)} />;
+      case 'health':
+        return <HealthSheet s={s} month={sheet.month} onClose={close} />;
       case 'addDay':
         return <AddDaySheet s={s} t={t} date={sheet.date} onClose={close} />;
       case 'inflow':
@@ -219,6 +241,7 @@ export function App() {
           }}
           onAddOnDay={(date) => setSheet({ kind: 'addDay', date })}
           onAnalysis={(m) => setSheet({ kind: 'analysis', month: m })}
+          onHealth={(m) => setSheet({ kind: 'health', month: m })}
         />
       )}
 

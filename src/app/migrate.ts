@@ -684,7 +684,8 @@ export function migrate(raw: unknown): AppState {
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };
-  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete (out as unknown as Record<string, unknown>)[k];
+  // 'usage': số đếm cách dùng đi kèm file sao lưu, chỉ thuộc về máy (khoá IndexedDB riêng) → không đưa vào state (state được đồng bộ lên máy chủ).
+  for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved', 'usage']) delete (out as unknown as Record<string, unknown>)[k];
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
   // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).

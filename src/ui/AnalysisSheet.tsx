@@ -3,6 +3,7 @@ import { buildMonthPack, monthStats, type PackInput } from '../core/analysis';
 import { addMonths, monthNum, type ISODate, type MonthId } from '../core/dates';
 import { deleteAnalysis, monthClose, monthGroups, saveAnalysis, type AppState } from '../app/state';
 import { effectiveItems, monthOccurrences } from '../app/derive';
+import { healthPackText } from '../app/health';
 import { copyText, Sheet, SheetTop } from './common';
 
 function packInput(s: AppState, m: MonthId, t: ISODate): PackInput {
@@ -29,7 +30,7 @@ export function AnalysisSheet({ s, t, month, onClose }: { s: AppState; t: ISODat
   const copyPack = async () => {
     const prevM = addMonths(month, -1);
     const prev = s.months[prevM] ? { month: prevM, stats: monthStats(packInput(s, prevM, t)) } : undefined;
-    const pack = buildMonthPack(packInput(s, month, t), prev, saved);
+    const pack = buildMonthPack(packInput(s, month, t), prev, saved) + '\n' + healthPackText(s, month);
     setStatus((await copyText(pack)) ? 'Đã sao chép. Dán vào Claude rồi chép câu trả lời về đây.' : 'Không sao chép được. Thử lại hoặc cấp quyền clipboard.');
   };
 

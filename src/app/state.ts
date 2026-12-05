@@ -14,6 +14,7 @@ import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../cor
 import { makeSession, MAX_SESSIONS_PER_ITEM, paysNextMonth, remapSessions, removeLatestSession, sessionsDoneMap, unpaidSessions } from '../core/sessions';
 import { matchesTag } from '../core/planView';
 import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, Tag, WalletTag } from '../core/types';
+import { track } from './usage';
 import { allocDoneFor, horizonOccurrences, effectiveItems, monthOccurrences, summaryOf, todayView } from './derive';
 import { emptyState, migrate, NewerSchemaError, type AppState, type Settings, type SplitSnapshot } from './migrate';
 import { loadRaw, saveRaw } from './storage';
@@ -810,6 +811,7 @@ export function addQuickExpense(
   if (!p.ok) return { ok: false, message: p.message };
   if (p.amount <= 0) return { ok: false, message: 'Số tiền chi phải lớn hơn 0' };
   const all = [...new Set([...names, ...extraTags.map((x) => x)])];
+  track(t === todayVN() ? 'quick:live' : 'quick:backfill');
   commit(`Đã ghi chi ${p.label}.`, (st) => {
     const { tags, ids } = withTags(st.tags, all);
     const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids, groupId });

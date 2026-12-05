@@ -3,6 +3,7 @@ import { fmtK } from '../core/money';
 import { monthOccurrences } from './derive';
 import { migrate, type AppState } from './migrate';
 import { getState, replaceState, updateSettings } from './state';
+import { getUsage } from './usage';
 
 /** Chia sẻ file qua Web Share API (iOS: lưu vào Tệp/iCloud Drive), dự phòng tải file. Ném AbortError nếu người dùng huỷ. */
 async function deliver(name: string, mime: string, text: string): Promise<void> {
@@ -30,7 +31,7 @@ async function deliver(name: string, mime: string, text: string): Promise<void> 
 export async function exportBackup(t: ISODate): Promise<void> {
   const s = getState();
   const now = new Date().toISOString();
-  const body = JSON.stringify({ ...s, settings: { ...s.settings, lastBackupAt: now }, exportedAt: now }, null, 2);
+  const body = JSON.stringify({ ...s, settings: { ...s.settings, lastBackupAt: now }, exportedAt: now, usage: getUsage() }, null, 2);
   await deliver(`thu-chi-${t}.json`, 'application/json', body);
   // Chỉ ghi mốc khi chia sẻ/tải thành công (huỷ thì deliver ném lỗi).
   updateSettings({ lastBackupAt: now });
