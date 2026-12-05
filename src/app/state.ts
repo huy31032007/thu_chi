@@ -811,7 +811,6 @@ export function toggleSplitRow(occId: string, key: string, t: ISODate) {
 export function addQuickExpense(
   text: string,
   t: ISODate,
-  budgetItemId?: string,
   wallet?: WalletTag,
   extraTags: readonly string[] = [],
   groupId?: string,
@@ -824,7 +823,7 @@ export function addQuickExpense(
   track(t === todayVN() ? 'quick:live' : 'quick:backfill');
   commit(`Đã ghi chi ${p.label}.`, (st) => {
     const { tags, ids } = withTags(st.tags, all);
-    const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, budgetItemId, wallet, tags: ids, groupId });
+    const e = makeQuickExpense({ id: newId(), date: t, amount: p.amount, label: p.label, sourceText: clean, wallet, tags: ids, groupId });
     return { ...addEntry(st, e), tags };
   });
   return { ok: true };
@@ -879,14 +878,8 @@ export function reconcile(actual: number, t: ISODate) {
   commit('Đã đối soát số dư.', (st) => ({ ...addEntry(st, adj), balanceSetAt: t }));
 }
 
-export function applyDeficitFix(fix: DeficitFix, t: ISODate) {
-  if (fix.kind === 'cut') {
-    commit(`Đã bớt ${fix.label}.`, (st) =>
-      addEntry(st, { kind: 'release', id: newId(), date: t, monthId: monthOf(t), budgetItemId: fix.itemId, amount: fix.amount }),
-    );
-  } else {
-    commit(`Đã dời ${fix.label}.`, (st) => ({ ...st, overrides: { ...st.overrides, [fix.occId]: fix.to } }));
-  }
+export function applyDeficitFix(fix: DeficitFix) {
+  commit(`Đã dời ${fix.label}.`, (st) => ({ ...st, overrides: { ...st.overrides, [fix.occId]: fix.to } }));
 }
 
 export function clearOverride(occId: string) {
@@ -912,7 +905,7 @@ export function monthClose(m: MonthId, t: ISODate) {
     status: s.status,
     ledger: s.ledger,
     summary: summaryOf(s, m),
-    maxTransferable: Math.max(0, safeAfterForecast(v.days, s.balance, s.settings.floor, v.held).safe),
+    maxTransferable: Math.max(0, safeAfterForecast(v.days, s.balance, s.settings.floor).safe),
   });
 }
 

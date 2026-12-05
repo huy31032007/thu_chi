@@ -36,7 +36,7 @@ export function pastFlows(s: AppState, m: MonthId): MonthFlow[] {
 export function healthInput(s: AppState, m: MonthId): HealthInput {
   const budgets = effectiveBudgets(s.budgets, m, s.tags.map((x) => x.id));
   const lines = budgetLines(budgets, monthExpenseTxns(s, m));
-  const unplanned = s.ledger.reduce((a, e) => (e.kind === 'expense' && e.monthId === m && !e.budgetItemId && !e.paysItemId ? a + e.amount : a), 0);
+  const unplanned = s.ledger.reduce((a, e) => (e.kind === 'expense' && e.monthId === m && !e.paysItemId ? a + e.amount : a), 0);
   return {
     current: monthFlow(s, m),
     history: pastFlows(s, m),

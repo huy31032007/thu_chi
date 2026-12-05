@@ -17,7 +17,7 @@ export interface PackInput {
   ledger: readonly LedgerEntry[];
   tags: readonly Tag[];
   /** Tổng kết (từ monthClose) để Claude biết số thu/chi thực tế. */
-  close: { actualIncome: number; plannedIncome: number; actualFixed: number; plannedExpense: number; quickInBudget: number; quickUnplanned: number; actualNet: number };
+  close: { actualIncome: number; plannedIncome: number; actualFixed: number; plannedExpense: number; quickSpent: number; actualNet: number };
 }
 
 export interface SpendLine {
@@ -118,7 +118,7 @@ export function buildMonthPack(i: PackInput, prev?: { month: MonthId; stats: Mon
   out.push('## Tổng quan');
   out.push(`- Thu thực tế: ${vnd(i.close.actualIncome)} (kế hoạch ${vnd(i.close.plannedIncome)})`);
   out.push(`- Chi cố định thực tế: ${vnd(i.close.actualFixed)} (kế hoạch ${vnd(i.close.plannedExpense)})`);
-  out.push(`- Chi trong ngân sách linh hoạt: ${vnd(i.close.quickInBudget)}; chi đột xuất: ${vnd(i.close.quickUnplanned)}`);
+  out.push(`- Chi nhanh: ${vnd(i.close.quickSpent)}`);
   out.push(`- Dư thực tế: ${vnd(i.close.actualNet)}`);
   out.push(`- Tổng chi ghi nhận: ${vnd(st.total)}${prev ? ` (tháng ${Number(prev.month.split('-')[1])}: ${vnd(prev.stats.total)})` : ''}`);
   out.push('');

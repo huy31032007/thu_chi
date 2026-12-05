@@ -138,11 +138,6 @@ export interface ForecastInput {
   mode: Mode;
   days: number;
   floor: number;
-  /**
-   * Tiền đang giữ trong các ngân sách linh hoạt (đã được chia nhưng chưa tiêu).
-   * Coi như đã hứa chi: một ngày "dưới mức giữ lại" khi min − held < floor.
-   */
-  held?: number;
 }
 
 /** Dự phóng số dư cuối từng ngày từ hôm nay. */
@@ -167,7 +162,7 @@ export function forecast(inp: ForecastInput): ForecastDay[] {
     const end = start + outs + ins;
     const min = inp.mode === 'safe' ? Math.min(start, start + outs) : Math.min(start, end);
     run = end;
-    out.push({ date, start, end, min, low: min - (inp.held ?? 0) < inp.floor, events });
+    out.push({ date, start, end, min, low: min < inp.floor, events });
   }
   return out;
 }
@@ -177,12 +172,10 @@ export interface SafeToSpend {
   safe: number;
   /** Tổng khoản chi chưa trả đã đến hạn (hôm nay hoặc quá hạn), tính theo mức tối đa. */
   reserved: number;
-  /** Tiền đang giữ trong ngân sách linh hoạt. */
-  held: number;
 }
 
 /**
- * Tiêu được hôm nay = số dư − mức giữ lại − tiền đang giữ trong ngân sách linh hoạt
+ * Tiêu được hôm nay = số dư − mức giữ lại
  * − Σ khoản CHI chưa trả đã đến hạn (đến hạn hôm nay hoặc quá hạn, dùng `amountMax`).
  * Khoản chi hạn sau KHÔNG trừ (vẫn nằm trong dự phóng/Lịch/cảnh báo thiếu tiền); khoản thu chưa nhận không tính.
  */
@@ -192,21 +185,19 @@ export function safeToSpend(
   today: ISODate,
   balance: number,
   floor: number,
-  held = 0,
 ): SafeToSpend {
   let reserved = 0;
   for (const o of occurrences) {
     if (o.section !== 'expense' || !isPending(o, status)) continue;
     if (effectiveDate(o, today, 'safe').date <= today) reserved += o.amountMax;
   }
-  return { safe: balance - floor - held - reserved, reserved, held };
+  return { safe: balance - floor - reserved, reserved };
 }
 
 export interface SafeAfterForecast {
   safe: number;
   /** Số tiền sẽ ra khỏi ví tính tới ngày số dư chạm đáy. */
   reserved: number;
-  held: number;
   /** Ngày số dư chạm đáy (ràng buộc con số trên). */
   bindingDate?: ISODate;
 }
@@ -216,7 +207,7 @@ export interface SafeAfterForecast {
  * tụt dưới mức giữ lại (dự phóng Thận trọng). Dùng để giới hạn đề xuất chuyển Chứng khoán khi chốt tháng,
  * vì nó tính cả khoản chi hạn sau.
  */
-export function safeAfterForecast(days: readonly ForecastDay[], balance: number, floor: number, held = 0): SafeAfterForecast {
+export function safeAfterForecast(days: readonly ForecastDay[], balance: number, floor: number): SafeAfterForecast {
   let lowest = balance;
   let bindingDate: ISODate | undefined;
   for (const d of days) {
@@ -225,7 +216,7 @@ export function safeAfterForecast(days: readonly ForecastDay[], balance: number,
       bindingDate = d.date;
     }
   }
-  return { safe: lowest - floor - held, reserved: Math.max(0, balance - lowest), held, bindingDate };
+  return { safe: lowest - floor, reserved: Math.max(0, balance - lowest), bindingDate };
 }
 
 export interface Shortfall {
@@ -234,7 +225,7 @@ export interface Shortfall {
   /** Ngày cuối cùng của đợt hụt (liên tiếp). */
   end: ISODate;
   shortBy: number;
-  /** Số dư khả dụng thấp nhất trong đợt hụt (đã trừ tiền đang giữ). */
+  /** Số dư khả dụng thấp nhất trong đợt hụt (dự phóng). */
   lowest: number;
   /** Khoản thu thường về trước ngày này nhưng có thể về muộn hơn. */
   riskyIncome?: Occurrence;
@@ -245,7 +236,6 @@ export function findShortfalls(
   floor: number,
   occurrences: readonly Occurrence[],
   status: StatusMap,
-  held = 0,
 ): Shortfall[] {
   const out: Shortfall[] = [];
   let inRun = false;
@@ -254,11 +244,11 @@ export function findShortfalls(
       const riskyIncome = occurrences.find(
         (o) => o.section === 'income' && !status[o.id] && o.expected <= d.date && o.latest >= d.date,
       );
-      out.push({ date: d.date, end: d.date, shortBy: floor + held - d.min, lowest: d.min - held, riskyIncome });
+      out.push({ date: d.date, end: d.date, shortBy: floor - d.min, lowest: d.min, riskyIncome });
     } else if (d.low && inRun) {
       const last = out[out.length - 1];
-      last.shortBy = Math.max(last.shortBy, floor + held - d.min);
-      last.lowest = Math.min(last.lowest, d.min - held);
+      last.shortBy = Math.max(last.shortBy, floor - d.min);
+      last.lowest = Math.min(last.lowest, d.min);
       last.end = d.date;
     }
     inRun = d.low;
@@ -287,7 +277,7 @@ export interface SplitResult {
   leftover: number;
   nextInflow?: Occurrence;
   windowEnd?: ISODate;
-  /** Các khoản linh hoạt/đầu tư đang chờ khoản thu sau. */
+  /** Các khoản phân bổ/đầu tư đang chờ khoản thu sau. */
   waiting: string[];
 }
 
@@ -313,7 +303,7 @@ const PRIORITY_TEXT: Record<number, string> = { 0: 'bắt buộc', 1: 'thiết y
  * Thuật toán tham lam theo hạn:
  * 1–2. Che các khoản P0 rồi P1 đến hạn trước ngày về muộn nhất của khoản thu kế tiếp
  *      (số dư sẵn có trên mức giữ lại che khoản sớm nhất trước).
- * 3.   Khoản linh hoạt (người yêu, đi chơi) theo tỷ lệ kế hoạch.
+ * 3.   Khoản phân bổ (người yêu, đi chơi) theo tỷ lệ kế hoạch.
  * 4.   Chứng khoán chỉ khi đây là khoản thu cuối của tháng
  *      hoặc mọi khoản chi còn lại của tháng đã đủ tiền.
  */
@@ -372,7 +362,7 @@ export function splitInflow(inp: SplitInput): SplitResult {
 
   const waiting: string[] = [];
 
-  // Khoản linh hoạt theo tỷ lệ
+  // Khoản phân bổ theo tỷ lệ
   const flex = inp.items
     .filter((i) => i.section === 'allocation' && !i.isRemainder)
     .map((i) => ({ i, left: Math.max(0, (inp.summary.allocations[i.id] ?? 0) - (inp.allocDone[`alloc:${i.id}`] ?? 0)) }))
@@ -384,7 +374,7 @@ export function splitInflow(inp: SplitInput): SplitResult {
     flex.forEach((x, idx) => {
       const take = idx === flex.length - 1 ? pot - given : Math.floor((pot * x.left) / flexTotal / 1000) * 1000;
       given += take;
-      if (take > 0) rows.push({ key: `alloc:${x.i.id}`, kind: 'alloc', label: x.i.label, sub: PRIORITY_TEXT[x.i.priority] ?? 'linh hoạt', amount: take });
+      if (take > 0) rows.push({ key: `alloc:${x.i.id}`, kind: 'alloc', label: x.i.label, sub: PRIORITY_TEXT[x.i.priority] ?? 'phân bổ', amount: take });
     });
     R -= pot;
   }

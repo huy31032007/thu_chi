@@ -229,11 +229,10 @@ describe('safeToSpend — chỉ trừ khoản chi đã đến hạn', () => {
     expect(r.reserved).toBe(90 * K);
   });
 
-  it('khoản thu chưa nhận không tính; có thể âm khi thiếu; trừ cả tiền đang giữ và đệm tỷ giá', () => {
+  it('khoản thu chưa nhận không tính; có thể âm khi thiếu; trừ cả đệm tỷ giá', () => {
     const fx = occ.map((o) => (o.label === 'claude' ? { ...o, amountMax: 618 * K } : o));
-    const r = safeToSpend(fx, {}, '2026-12-02', 500 * K, 200 * K, 100 * K);
+    const r = safeToSpend(fx, {}, '2026-12-02', 500 * K, 200 * K);
     expect(r.reserved).toBe(618 * K);
-    expect(r.held).toBe(100 * K);
-    expect(r.safe).toBe(500 * K - 200 * K - 100 * K - 618 * K);
+    expect(r.safe).toBe(500 * K - 200 * K - 618 * K);
   });
 });
