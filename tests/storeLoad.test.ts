@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SCHEMA_VERSION } from '../src/app/migrate';
 
 // Nạp dữ liệu đã lưu bị lỗi: không được ghi đè mất bản gốc, không được bật đồng bộ.
 const saved: { value: unknown; key?: string }[] = [];
@@ -50,9 +51,9 @@ describe('initStore khi dữ liệu đã lưu không đọc được', () => {
     await st.initStore();
     expect(st.loadFailure()).toBeNull();
     const s = st.getState() as unknown as Record<string, unknown>;
-    expect([s.schemaVersion, s.balance]).toEqual([7, 7]);
+    expect([s.schemaVersion, s.balance]).toEqual([SCHEMA_VERSION, 7]);
     for (const k of ['bufferSaved', 'students', 'teachSessions', 'teachPayments']) expect(s).not.toHaveProperty(k);
-    expect(saved.at(-1)).toMatchObject({ key: undefined, value: { schemaVersion: 7 } });
+    expect(saved.at(-1)).toMatchObject({ key: undefined, value: { schemaVersion: SCHEMA_VERSION } });
   });
 
   it('dữ liệu bình thường: không có lỗi nạp', async () => {

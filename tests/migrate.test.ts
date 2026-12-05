@@ -558,3 +558,23 @@ describe('migrate', () => {
     expect(migrate(structuredClone(s))).toEqual(s);
   });
 });
+
+describe('schema 8: chốt đơn giá buổi', () => {
+  it('buổi cũ không có rate được điền bằng đơn giá khoản ở tháng của buổi; buổi có rate giữ nguyên', async () => {
+    const { fillSessionRates } = await import('../src/app/migrate');
+    const item = (unitAmount: number) => ({ id: 'hoc', section: 'expense', label: 'Học', unitAmount, quantity: 0, amount: 0, bySession: true });
+    const s = migrate({
+      schemaVersion: 7,
+      months: { '2026-10': { id: '2026-10', items: [item(150_000)] }, '2026-12': { id: '2026-12', items: [item(200_000)] } },
+      sessions: [
+        { id: 'a', itemId: 'hoc', monthId: '2026-10', date: '2026-10-03', count: 1 },
+        { id: 'b', itemId: 'hoc', monthId: '2026-11', date: '2026-11-03', count: 2 },
+        { id: 'c', itemId: 'hoc', monthId: '2026-12', date: '2026-12-03', count: 1, rate: 180_000 },
+        { id: 'd', itemId: 'khac', monthId: '2026-12', date: '2026-12-03', count: 1 },
+      ],
+    });
+    expect(s.schemaVersion).toBe(8);
+    expect(s.sessions.map((l) => l.rate)).toEqual([150_000, 150_000, 180_000, undefined]);
+    expect(fillSessionRates(s)).toBe(s);
+  });
+});

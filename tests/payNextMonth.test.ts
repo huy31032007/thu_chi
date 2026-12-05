@@ -97,3 +97,18 @@ describe('đã nộp kiểu cũ (tích trạng thái) → chuyển thành lần 
     expect(effectiveItems(m, '2026-12')[0].amount).toBe(0);
   });
 });
+
+describe('đơn giá chốt: đổi giá sau khi ghi', () => {
+  beforeEach(() => applyRemoteState({ ...emptyState(), months: { '2026-11': { id: '2026-11', items: [hoc()] } } }));
+
+  it('buổi đã ghi giữ giá cũ, buổi mới theo giá mới, nộp tiền = tổng giá đã chốt', () => {
+    addSession('hoc', 'Học tiếng Trung', '2026-11', '2026-11-20', 2);
+    const st = getState();
+    applyRemoteState({ ...st, months: { '2026-11': { id: '2026-11', items: [hoc({ unitAmount: 300 * K })] } } });
+    expect(effectiveItems(getState(), '2026-11')[0].amount).toBe(550 * K);
+    addSession('hoc', 'Học tiếng Trung', '2026-11', '2026-11-21');
+    expect(effectiveItems(getState(), '2026-11')[0].amount).toBe(850 * K);
+    const r = payTuition('hoc', '2026-11', '2026-11-25');
+    expect(r).toMatchObject({ ok: true, amount: 850 * K, count: 3 });
+  });
+});

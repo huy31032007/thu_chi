@@ -19,7 +19,7 @@ import {
   updateItemEntry,
 } from '../src/app/state';
 import { mergeStates } from '../src/app/sync';
-import { applyEntries, entryLedgerId, entryStats, makeEntry, repairEntries, sortEntries, validateEntry } from '../src/core/entries';
+import { applyEntries, entryAmount, entryLedgerId, entryStats, makeEntry, repairEntries, sortEntries, validateEntry } from '../src/core/entries';
 import { makePlanItem } from '../src/core/plan';
 import type { PlanItem } from '../src/core/types';
 
@@ -215,20 +215,23 @@ describe('khoản thu có buổi con không sinh lần phát sinh', () => {
   const occOf = () => monthOccurrences(getState(), M);
   const dated = (): AppState => ({ ...seed(), months: { [M]: { id: M, items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
 
-  it('có buổi con thì bỏ lần phát sinh; xoá hết buổi thì quay lại', () => {
+  it('có buổi con thì bỏ lần phát sinh; xoá hết buổi vẫn không dự kiến tiền (khoản đã ghi theo buổi: chưa dạy = 0đ)', () => {
     applyRemoteState(dated());
     expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
     addItemEntry('bao', M, T, '100');
     expect(occOf()).toEqual([]);
     deleteItemEntry(getState().entries[0].id);
-    expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
+    expect(occOf()).toEqual([]);
+    expect(effectiveItems(getState(), M)[0].amount).toBe(0);
   });
 
-  it('chỉ ảnh hưởng tháng có buổi (tháng khác của cùng khoản mượn vẫn sinh)', () => {
+  it('tháng sau chưa dạy buổi nào: không mang tiền tháng này sang (0đ, không lần phát sinh)', () => {
     const base = dated();
     applyRemoteState({ ...base, months: { ...base.months, '2027-01': { id: '2027-01', items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
     addItemEntry('bao', M, T, '100');
-    expect(monthOccurrences(getState(), '2027-01').map((o) => o.itemId)).toEqual(['bao']);
+    expect(monthOccurrences(getState(), '2027-01')).toEqual([]);
+    expect(effectiveItems(getState(), '2027-01')[0].amount).toBe(0);
+    expect(effectiveItems(getState(), M)[0].amount).toBe(100 * K);
   });
 
   it('đã "nhận cả tháng" rồi thêm buổi nhận luôn: chuyển sang từng buổi, số dư giữ rồi cộng thêm, không đếm đôi', () => {
@@ -371,5 +374,65 @@ describe('đồng bộ buổi con: gộp hai máy', () => {
     const remote = getState();
     const m = mergeStates(base, local, remote);
     expect([m.entries.length, m.ledger.length, m.balance]).toEqual([0, 0, 1_000 * K]);
+  });
+});
+
+describe('số buổi + đơn giá chốt', () => {
+  it('count mặc định 1; amount = rate × count; count sai bị từ chối', () => {
+    const one = makeEntry('a', 'bao', M, T, null, undefined, { rate: 160 * K });
+    expect([one.amount, one.count, one.rate]).toEqual([160 * K, undefined, 160 * K]);
+    const three = makeEntry('b', 'bao', M, T, null, undefined, { rate: 160 * K, count: 3 });
+    expect([three.amount, three.count]).toEqual([480 * K, 3]);
+    expect(entryAmount(160 * K, 3)).toBe(480 * K);
+    expect(makeEntry('c', 'bao', M, T, 500 * K, undefined, { rate: 160 * K, count: 3 }).amount).toBe(500 * K);
+    for (const bad of [0, -1, 1.5, 201, NaN]) {
+      expect(validateEntry(T, 1, bad)).toMatch(/số buổi/i);
+      expect(() => makeEntry('x', 'bao', M, T, 1, undefined, { count: bad })).toThrow();
+    }
+    expect(validateEntry(T, 1, 200)).toBeNull();
+  });
+
+  it('entryStats đếm số buổi, tổng tiền theo amount', () => {
+    const xs = [makeEntry('a', 'bao', M, T, null, undefined, { rate: 100, count: 3 }), makeEntry('b', 'bao', M, T, 50)];
+    expect(entryStats(xs)).toEqual({ count: 4, total: 350, received: 0, pending: 350 });
+  });
+
+  it('thêm buổi chốt đơn giá; đổi đơn giá khoản không đổi buổi cũ; sửa số buổi dùng rate của buổi', () => {
+    const priced = { ...baoItem, unitAmount: 160 * K, amount: 160 * K };
+    applyRemoteState({ ...seed(), months: { [M]: { id: M, items: [priced] } } });
+    expect(addItemEntry('bao', M, T, '480', { count: 3 })).toEqual({ ok: true });
+    expect(addItemEntry('bao', M, T, '100', { count: 2 })).toEqual({ ok: true });
+    const [a, b] = getState().entries;
+    expect([a.amount, a.count, a.rate]).toEqual([480 * K, 3, 160 * K]);
+    expect([b.amount, b.count, b.rate]).toEqual([100 * K, 2, undefined]);
+    const next = { ...getState(), months: { [M]: { id: M, items: [{ ...priced, unitAmount: 200 * K, amount: 200 * K }] } } };
+    applyRemoteState(next);
+    expect(getState().entries[0].amount).toBe(480 * K);
+    expect(updateItemEntry(a.id, { count: 4 })).toEqual({ ok: true });
+    const a2 = getState().entries.find((e) => e.id === a.id)!;
+    expect([a2.amount, a2.count, a2.rate]).toEqual([640 * K, 4, 160 * K]);
+    expect(updateItemEntry(a.id, { count: 0 }).ok).toBe(false);
+    expect(updateItemEntry(b.id, { count: 5 })).toEqual({ ok: true });
+    expect(getState().entries.find((e) => e.id === b.id)!.amount).toBe(100 * K);
+  });
+
+  it('buổi nhiều buổi đã nhận cộng đúng tiền của buổi vào số dư', () => {
+    const priced = { ...baoItem, unitAmount: 160 * K, amount: 160 * K };
+    applyRemoteState({ ...seed(), months: { [M]: { id: M, items: [priced] } } });
+    addItemEntry('bao', M, T, '480', { count: 3 });
+    toggleEntryReceived(getState().entries[0].id, T);
+    expect(getState().balance).toBe(1_480 * K);
+  });
+});
+
+describe('khoản dạy kèm chưa có buổi nào trong tháng', () => {
+  it('tiền = 0, không dùng số dự kiến/tiền tháng trước còn trong kế hoạch', async () => {
+    const { applyEntries } = await import('../src/core/entries');
+    const it0 = { id: 'day', section: 'income', label: 'Dạy bảo', unitAmount: 449_000, quantity: 1, amount: 449_000, tracksEntries: true } as unknown as import('../src/core/types').PlanItem;
+    const prev = { id: 'e1', itemId: 'day', monthId: '2026-11', date: '2026-11-20', amount: 449_000, received: true } as const;
+    const [x] = applyEntries([it0], [prev], '2026-12');
+    expect([x.amount, x.entryCount, x.entryTotal]).toEqual([0, 0, 0]);
+    const [y] = applyEntries([it0], [prev], '2026-11');
+    expect([y.amount, y.entryCount]).toEqual([449_000, 1]);
   });
 });

@@ -2,7 +2,7 @@ import type { ISODate, MonthId } from './dates';
 
 export type Section = 'income' | 'expense' | 'allocation';
 
-/** 0 bắt buộc có hạn · 1 thiết yếu · 2 linh hoạt · 3 hứng dư/đầu tư */
+/** 0 bắt buộc có hạn · 1 thiết yếu · 2 không bắt buộc · 3 hứng dư/đầu tư */
 export type Priority = 0 | 1 | 2 | 3;
 
 /** Nhóm có thể bị cắt khi hụt tiền (thứ tự cắt lưu trong cài đặt). */
@@ -97,6 +97,10 @@ export interface ItemEntry {
   readonly note?: string;
   readonly received: boolean;
   readonly receivedAt?: ISODate;
+  /** Số buổi trong dòng này (từ schema 8; không có = 1). */
+  readonly count?: number;
+  /** Đơn giá 1 buổi CHỐT lúc ghi (từ schema 8). `amount` = rate × count khi có rate; đổi đơn giá khoản sau đó không đổi dòng này. */
+  readonly rate?: number;
 }
 
 /** Một lần dạy/học đã diễn ra; mỗi lần ghi làm tiền của khoản theo buổi tăng lên. */
@@ -107,6 +111,8 @@ export interface SessionLog {
   readonly date: ISODate;
   /** Số buổi trong lần ghi này (thường 1). */
   readonly count: number;
+  /** Đơn giá 1 buổi CHỐT lúc ghi (từ schema 8). Dữ liệu cũ được điền khi nạp (migrate). */
+  readonly rate?: number;
 }
 
 /** Thư mục do người dùng tạo bên dưới Thu hoặc Chi, vd "Các khoản thu cố định". */
@@ -118,7 +124,7 @@ export interface PlanGroup {
 
 // ───────────── Sổ phát sinh (ngoài kế hoạch) ─────────────
 
-/** Chi phát sinh nhanh, vd "cafe 45k". Gắn ngân sách linh hoạt hoặc chi đột xuất. */
+/** Chi phát sinh nhanh, vd "cafe 45k". */
 export interface QuickExpense {
   readonly kind: 'expense';
   readonly id: string;
@@ -127,7 +133,7 @@ export interface QuickExpense {
   readonly amount: number; // > 0
   readonly label: string;
   readonly sourceText: string;
-  /** id khoản phân bổ linh hoạt (Đi chơi, Người yêu…); không có = chi đột xuất. */
+  /** @deprecated Dữ liệu cũ (ngân sách linh hoạt đã bỏ): chỉ đọc, không còn ghi; khoản chi vẫn là chi thường. */
   readonly budgetItemId?: string;
   readonly wallet?: WalletTag;
   readonly tags?: readonly string[];
@@ -162,7 +168,10 @@ export interface ExtraIncome {
   readonly label: string;
 }
 
-/** Bỏ bớt tiền đang giữ trong một ngân sách linh hoạt (gỡ hụt). */
+/**
+ * @deprecated Dữ liệu cũ (ngân sách linh hoạt đã bỏ): chỉ đọc, không còn ghi. Không ảnh hưởng số dư.
+ * Giữ trong LedgerEntry để sổ cũ vẫn nạp được.
+ */
 export interface EnvelopeRelease {
   readonly kind: 'release';
   readonly id: string;

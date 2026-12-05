@@ -1,8 +1,7 @@
 import { useState } from 'preact/hooks';
-import { classify } from '../core/classify';
 import { effectiveDate, type Occurrence } from '../core/cashflow';
 import { addDays, dayNum, ddmm, monthNum, type ISODate, type MonthId } from '../core/dates';
-import { fmtK, fold } from '../core/money';
+import { fmtK } from '../core/money';
 import { parseLine } from '../core/parser/line';
 import { deficitReport, todayView } from '../app/derive';
 import {
@@ -25,35 +24,14 @@ const opts = (s: AppState) => ({ bareUnit: s.settings.bareUnit, aliases: s.setti
 
 // ───────────── Chi nhanh ─────────────
 
-/** Giải thích ảnh hưởng: phần đã giữ sẵn không làm giảm Tiêu được; phần vượt thì có. */
-function envelopeNote(label: string, remaining: number, held: number, amount: number): string {
-  const head = `Trừ vào hạn mức ${label} (còn ${fmtK(remaining)}).`;
-  if (held <= 0) return `${head} Ngân sách này chưa được chia tiền nên Tiêu được hôm nay vẫn giảm${amount ? ' ' + fmtK(amount) : ''}.`;
-  if (amount > held) return `${head} Chỉ ${fmtK(held)} đã giữ sẵn, Tiêu được hôm nay giảm ${fmtK(amount - held)}.`;
-  return `${head} Tiền đã giữ sẵn (${fmtK(held)}) nên Tiêu được hôm nay không đổi.`;
-}
-
 export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; date?: ISODate; onClose: () => void }) {
   const d = date ?? t;
-  const envs = todayView(s, t).envelopes;
   const [text, setText] = useState('');
-  const [budget, setBudget] = useState<string>('');
-  const [touched, setTouched] = useState(false);
   const [folder, setFolder] = useState('');
   const [newTag, setNewTag] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const p = text.trim() ? parseLine(extractTags(text).clean, opts(s)) : null;
-
-  // Gợi ý ngân sách theo nhãn (vd "đi chơi bida 60" → Đi chơi), người dùng chọn tay thì thôi gợi ý.
-  let suggested = '';
-  if (p?.ok) {
-    const cut = classify(p.label, 'allocation').cutKey;
-    const f = fold(p.label);
-    suggested = envs.find((e) => (cut && e.cutKey === cut) || f.includes(fold(e.label).split(' ')[0]))?.itemId ?? '';
-  }
-  const chosen = touched ? budget : suggested;
-  const env = envs.find((e) => e.itemId === chosen);
   const folders = monthGroups(s, d.slice(0, 7)).filter((g) => g.section === 'expense');
   const folderSel = folder || (folders.find((g) => g.id === 'chi-them') ?? folders[0])?.id || '';
   const addUnique = (list: string[], name: string): string[] => (name && !list.some((n) => tagIdOf(n) === tagIdOf(name)) ? [...list, name] : list);
@@ -66,7 +44,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const r = addQuickExpense(text, d, chosen || undefined, undefined, addUnique(picked, cleanTagName(newTag)), folderSel || undefined);
+    const r = addQuickExpense(text, d, undefined, addUnique(picked, cleanTagName(newTag)), folderSel || undefined);
     if (!r.ok) return setErr(r.message);
     onClose();
   };
@@ -114,41 +92,6 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
             })}
           </div>
         )}
-        <div>
-          <h2 class="group-h" style={{ padding: '0 4px' }}>
-            Trừ vào
-          </h2>
-          <div class="chips" role="group" aria-label="Trừ vào">
-            <button
-              type="button"
-              class="chip"
-              aria-pressed={chosen === ''}
-              onClick={() => {
-                setTouched(true);
-                setBudget('');
-              }}
-            >
-              Chi đột xuất
-            </button>
-            {envs.map((e) => (
-              <button
-                type="button"
-                key={e.itemId}
-                class="chip"
-                aria-pressed={chosen === e.itemId}
-                onClick={() => {
-                  setTouched(true);
-                  setBudget(e.itemId);
-                }}
-              >
-                {e.label} · <span class="num">{fmtK(e.remaining)}</span>
-              </button>
-            ))}
-          </div>
-          <p class="group-f" style={{ padding: '0 4px' }}>
-            {env ? envelopeNote(env.label, env.remaining, env.held, p?.ok ? p.amount : 0) : `Ngoài kế hoạch: trừ thẳng số dư, Tiêu được hôm nay giảm ${p?.ok ? fmtK(p.amount) : 'ngay'}.`}
-          </p>
-        </div>
         {folders.length > 0 && (
           <div>
             <h2 class="group-h" style={{ padding: '0 4px' }}>
@@ -195,9 +138,7 @@ export function QuickSheet({ s, t, date, onClose }: { s: AppState; t: ISODate; d
                 <button key={e.id} class="row" onClick={() => deleteEntry(e.id)} aria-label={`Xoá ${e.label} ${fmtK(e.amount)}`}>
                   <span class="grow">
                     <span class="t">{e.label}</span>
-                    <span class="s">
-                      {ddmm(e.date)} · {envs.find((x) => x.itemId === e.budgetItemId)?.label ?? 'Đột xuất'}
-                    </span>
+                    <span class="s">{ddmm(e.date)}</span>
                   </span>
                   <Money v={-e.amount} class="amt" />
                 </button>
@@ -375,14 +316,14 @@ export function DeficitSheet({ s, t, onClose }: { s: AppState; t: ISODate; onClo
             {r.fixes.map((f, i) => (
               <div class="row" key={i} style={{ alignItems: 'flex-start' }}>
                 <span class="grow">
-                  <span class="t">{f.kind === 'cut' ? `Bớt ${fmtK(f.amount)} từ ${f.label}` : `Dời ${f.label} sang ${ddmm(f.to)}`}</span>
+                  <span class="t">Dời {f.label} sang {ddmm(f.to)}</span>
                   <span class="s">
-                    {f.kind === 'postpone' ? `Từ ${ddmm(f.from)}, sau khi có tiền về. ` : 'Theo thứ tự cắt trong Cài đặt. '}
+                    Từ {ddmm(f.from)}, sau khi có tiền về.{' '}
                     Số dư thấp nhất thành <span class={'num ' + (f.resolves ? 'green' : 'red')}>{fmtK(f.newLowest)}</span>
                     {f.resolves ? ' · gỡ được' : ' · chưa đủ'}
                   </span>
                 </span>
-                <button class="pill" onClick={() => applyDeficitFix(f, t)}>
+                <button class="pill" onClick={() => applyDeficitFix(f)}>
                   Áp dụng
                 </button>
               </div>
@@ -391,7 +332,7 @@ export function DeficitSheet({ s, t, onClose }: { s: AppState; t: ISODate; onClo
         </section>
       )}
       {r.shortfall && r.fixes.length === 0 && (
-        <p>Không có khoản linh hoạt nào đang giữ tiền và không có khoản không bắt buộc để dời. Cân nhắc giữ lại tiền từ tháng trước hoặc chuyển bớt tiền từ chứng khoán về.</p>
+        <p>Không có khoản không bắt buộc nào để dời. Cân nhắc giữ lại tiền từ tháng trước hoặc chuyển bớt tiền từ chứng khoán về.</p>
       )}
       {moved.length > 0 && (
         <section class="group">
@@ -449,8 +390,7 @@ export function CloseMonthSheet({ s, t, month, onClose, onAnalyze }: { s: AppSta
               {fmtK(c.plannedExpense)}
             </span>
           </div>
-          {row('Chi trong ngân sách linh hoạt', c.quickInBudget)}
-          {row('Chi đột xuất', c.quickUnplanned)}
+          {row('Chi nhanh', c.quickSpent)}
           {row('Đã chuyển chứng khoán', c.transferred.stocks)}
           {c.adjustments !== 0 && row('Điều chỉnh đối soát', c.adjustments)}
           <div class="day-total">

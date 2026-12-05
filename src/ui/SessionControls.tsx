@@ -1,6 +1,6 @@
 import type { ISODate, MonthId } from '../core/dates';
 import { fmtK } from '../core/money';
-import { MAX_SESSIONS_PER_ITEM, paysNextMonth } from '../core/sessions';
+import { earnedOf, MAX_SESSIONS_PER_ITEM, paysNextMonth } from '../core/sessions';
 import type { PlanItem } from '../core/types';
 import { addSession, removeSession } from '../app/state';
 import { haptic } from './common';
@@ -43,5 +43,5 @@ export function sessionSummary(item: PlanItem, income: boolean): string {
   const done = item.sessionsDone ?? 0;
   if (paysNextMonth(item)) return `${done} buổi chưa nộp · ${fmtK(item.unitAmount)}/buổi`;
   // fmtK: giữ phần lẻ (45,5k) thay vì làm tròn mất tiền khi hiển thị.
-  return `${done} buổi · ${fmtK(item.unitAmount)}/buổi · ${income ? 'kiếm' : 'chi'} ${fmtK(item.unitAmount * done)}`;
+  return `${done} buổi · ${fmtK(item.unitAmount)}/buổi · ${income ? 'kiếm' : 'chi'} ${fmtK(earnedOf(item))}`;
 }

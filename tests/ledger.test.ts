@@ -3,7 +3,7 @@ import { computeUpcomingAutoPayAlert } from '../src/core/autopay';
 import { generateOccurrences, safeToSpend, type StatusMap } from '../src/core/cashflow';
 import { suggestDeficitFixes } from '../src/core/deficit';
 import { computeMonth } from '../src/core/engine';
-import { balanceEffect, envelopeStatus, makeQuickExpense, reconcileBalance, totalHeld } from '../src/core/ledger';
+import { balanceEffect, makeQuickExpense, reconcileBalance } from '../src/core/ledger';
 import { parseLine } from '../src/core/parser/line';
 import { parseNote } from '../src/core/parser/note';
 import { makePlanItem, normalizeRemainder } from '../src/core/plan';
@@ -19,44 +19,18 @@ function plan(): PlanItem[] {
   );
 }
 const items = plan();
-const fun = items.find((i) => i.label === 'Đi chơi unc')!;
-const partner = items.find((i) => i.label === 'Người yêu')!;
 const summary = computeMonth(items);
 const occ = generateOccurrences(items, '2026-12');
 
-function safeWith(balance: number, ledger: LedgerEntry[], funded: Record<string, number>) {
-  const held = totalHeld(envelopeStatus(items, summary, ledger, '2026-12', funded));
-  return safeToSpend(occ, {}, '2026-12-11', balance, 200 * K, held);
-}
+describe('Chi nhanh: trừ thẳng số dư và Tiêu được hôm nay', () => {
+  const base = safeToSpend(occ, {}, '2026-12-11', 2000 * K, 200 * K);
 
-describe('Chi nhanh + ngân sách linh hoạt: không trừ kép', () => {
-  const funded = { [fun.id]: 500 * K };
-  const base = safeWith(2000 * K, [], funded);
-
-  it('gắn ngân sách Đi chơi: số dư giảm 45k, Tiêu được KHÔNG đổi', () => {
+  it('chi 45k: số dư giảm 45k, Tiêu được giảm đúng 45k', () => {
     const p = parseLine('cafe 45k');
     if (!p.ok) throw new Error();
-    const e = makeQuickExpense({ id: 'q1', date: '2026-12-11', amount: p.amount, label: p.label, sourceText: 'cafe 45k', budgetItemId: fun.id });
+    const e = makeQuickExpense({ id: 'q1', date: '2026-12-11', amount: p.amount, label: p.label, sourceText: 'cafe 45k' });
     expect(balanceEffect(e)).toBe(-45 * K);
-    const after = safeWith(2000 * K + balanceEffect(e), [e], funded);
-    expect(after.safe).toBe(base.safe);
-    expect(after.held).toBe(base.held - 45 * K);
-    const env = envelopeStatus(items, summary, [e], '2026-12', funded).find((x) => x.itemId === fun.id)!;
-    expect([env.spent, env.remaining, env.held]).toEqual([45 * K, 455 * K, 455 * K]);
-  });
-
-  it('chi đột xuất: Tiêu được giảm ngay đúng 45k', () => {
-    const e = makeQuickExpense({ id: 'q2', date: '2026-12-11', amount: 45 * K, label: 'cafe', sourceText: 'cafe 45k' });
-    const after = safeWith(2000 * K - 45 * K, [e], funded);
-    expect(after.safe).toBe(base.safe - 45 * K);
-  });
-
-  it('tiêu vượt phần đã chia: phần vượt mới trừ vào Tiêu được', () => {
-    const e = makeQuickExpense({ id: 'q3', date: '2026-12-11', amount: 600 * K, label: 'du lịch', sourceText: 'du lịch 600', budgetItemId: fun.id });
-    const after = safeWith(2000 * K - 600 * K, [e], funded);
-    expect(after.safe).toBe(base.safe - 100 * K);
-    const env = envelopeStatus(items, summary, [e], '2026-12', funded).find((x) => x.itemId === fun.id)!;
-    expect(env.over).toBe(true);
+    expect(safeToSpend(occ, {}, '2026-12-11', 2000 * K + balanceEffect(e), 200 * K).safe).toBe(base.safe - 45 * K);
   });
 
   it('từ chối số tiền không hợp lệ', () => {
@@ -103,36 +77,19 @@ describe('suggestDeficitFixes', () => {
   const f = { balance: 300 * K, today: '2026-12-03', occurrences: o2.filter((x) => x.label !== 'claude'), status: {} as StatusMap, mode: 'safe' as const, days: 28, floor: 200 * K };
 
   it('không hụt → không gợi ý', () => {
-    const r = suggestDeficitFixes({ forecast: { ...f, balance: 5000 * K }, envelopes: [], cutOrder: ['stocks', 'partner', 'fun'] });
+    const r = suggestDeficitFixes({ forecast: { ...f, balance: 5000 * K } });
     expect(r.shortfall).toBeNull();
     expect(r.fixes).toEqual([]);
   });
 
   it('hụt ngày 07/12 do xăng trước khi bố cho về muộn nhất 08/12 → dời xăng qua 09/12', () => {
-    const r = suggestDeficitFixes({ forecast: f, envelopes: [], cutOrder: ['stocks', 'partner', 'fun'] });
+    const r = suggestDeficitFixes({ forecast: f });
     expect(r.shortfall?.date).toBe('2026-12-07');
     // Đợt hụt 07–08/12: thấp nhất ngày 08 (iCloud trừ trước khi bố cho về) → thiếu 120k
     expect(r.shortfall?.shortBy).toBe(120 * K);
     expect(r.shortfall?.end).toBe('2026-12-08');
     // Dời xăng 07/12 qua 09/12: đợt 07–08 còn thấp nhất 300 − 90 = 210k ≥ 200k → gỡ được
     expect(r.fixes[0]).toMatchObject({ kind: 'postpone', label: 'xăng', from: '2026-12-07', to: '2026-12-09', newLowest: 210 * K, resolves: true });
-  });
-
-  it('có tiền đang giữ: cắt theo thứ tự (người yêu trước đi chơi), tối đa 2 cách', () => {
-    const envs = envelopeStatus(withFuel, computeMonth(withFuel), [], '2026-12', {
-      [withFuel.find((i) => i.label === 'Đi chơi unc')!.id]: 100 * K,
-      [withFuel.find((i) => i.label === 'Người yêu')!.id]: 100 * K,
-    });
-    const held = totalHeld(envs);
-    // Số dư 600k, đang giữ 200k → ngày 08 còn 600 − 130 − 90 − 200 = 180k, thiếu 20k
-    const r = suggestDeficitFixes({ forecast: { ...f, balance: 600 * K, held }, envelopes: envs, cutOrder: ['stocks', 'partner', 'fun'] });
-    expect(r.fixes).toHaveLength(2);
-    expect(r.fixes[0]).toMatchObject({ kind: 'cut', label: 'Người yêu', amount: 20 * K, newLowest: 200 * K, resolves: true });
-    expect(r.fixes[1]).toMatchObject({ kind: 'cut', label: 'Đi chơi unc', amount: 20 * K });
-    // Giữ 500k: cắt không đủ → cách dời xăng (gỡ hết) được xếp trước
-    const r2 = suggestDeficitFixes({ forecast: { ...f, balance: 500 * K, held }, envelopes: envs, cutOrder: ['stocks', 'partner', 'fun'] });
-    expect(r2.fixes[0]).toMatchObject({ kind: 'postpone', resolves: true });
-    expect(r2.fixes[1]).toMatchObject({ kind: 'cut', label: 'Người yêu', amount: 100 * K, resolves: false });
   });
 });
 
@@ -141,9 +98,9 @@ describe('closeMonth', () => {
     const status: StatusMap = {};
     for (const o of occ) status[o.id] = { state: 'done', amount: o.label === 'dạy thêm 2' ? 1400 * K : o.amount };
     const ledger: LedgerEntry[] = [
-      makeQuickExpense({ id: 'a', date: '2026-12-05', amount: 300 * K, label: 'đi chơi', sourceText: '', budgetItemId: fun.id }),
+      makeQuickExpense({ id: 'a', date: '2026-12-05', amount: 300 * K, label: 'đi chơi', sourceText: '' }),
       makeQuickExpense({ id: 'b', date: '2026-12-06', amount: 50 * K, label: 'sửa xe', sourceText: '' }),
-      makeQuickExpense({ id: 'c', date: '2026-12-07', amount: 900 * K, label: 'quà', sourceText: '', budgetItemId: partner.id }),
+      makeQuickExpense({ id: 'c', date: '2026-12-07', amount: 900 * K, label: 'quà', sourceText: '' }),
       { kind: 'transfer', id: 't', date: '2026-12-08', monthId: '2026-12', target: 'stocks', amount: 100 * K },
       { kind: 'adjust', id: 'j', date: '2026-12-09', monthId: '2026-12', delta: -20 * K, actual: 0, computed: 20 * K },
       makeQuickExpense({ id: 'z', date: '2027-01-01', amount: 999 * K, label: 'khác tháng', sourceText: '' }),
@@ -151,7 +108,7 @@ describe('closeMonth', () => {
     const c = closeMonth({ monthId: '2026-12', occurrences: occ, status, ledger, summary, maxTransferable: 10_000 * K });
     expect(c.actualIncome).toBe(4640 * K);
     expect(c.actualFixed).toBe(2100 * K); // không có quỹ & xăng (không có ngày)
-    expect([c.quickInBudget, c.quickUnplanned]).toEqual([1200 * K, 50 * K]);
+    expect(c.quickSpent).toBe(1250 * K);
     expect(c.actualNet).toBe(4640 * K - 2100 * K - 1250 * K - 100 * K - 20 * K);
     expect(c.leftover).toBe(1170 * K);
     expect(c.transferred).toEqual({ stocks: 100 * K });

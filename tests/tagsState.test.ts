@@ -60,7 +60,7 @@ beforeEach(() => {
 describe('addQuickExpense với extraTags', () => {
   it('nhãn đã có: dùng lại id, không tạo nhãn mới, tên khoản giữ nguyên', () => {
     applyRemoteState({ ...emptyState(), tags: [{ id: 'tag:do-an', name: 'đồ ăn' }] });
-    expect(addQuickExpense('cafe 45k', T, undefined, undefined, ['đồ ăn']).ok).toBe(true);
+    expect(addQuickExpense('cafe 45k', T, undefined, ['đồ ăn']).ok).toBe(true);
     const s = getState();
     expect(s.tags).toHaveLength(1);
     const e = s.ledger[0] as QuickExpense;
@@ -69,12 +69,12 @@ describe('addQuickExpense với extraTags', () => {
   });
 
   it('#đồ-ăn trong dòng + extraTags đồ ăn chỉ ra một id', () => {
-    addQuickExpense('cafe 45k #đồ-ăn', T, undefined, undefined, ['đồ ăn']);
+    addQuickExpense('cafe 45k #đồ-ăn', T, undefined, ['đồ ăn']);
     expect((getState().ledger[0] as QuickExpense).tags).toHaveLength(1);
   });
 
   it('nhãn mới qua extraTags được thêm vào s.tags', () => {
-    addQuickExpense('cafe 45k', T, undefined, undefined, ['Xe cộ']);
+    addQuickExpense('cafe 45k', T, undefined, ['Xe cộ']);
     expect(getState().tags.map((t) => t.id)).toEqual(['tag:xe-co']);
   });
 });
@@ -294,7 +294,7 @@ describe('khoản chi không ngày đã tích', () => {
       status: { [`${M}:n:0`]: { state: 'done', amount: 210 * K, at: T } },
       ledger: [{ kind: 'expense', id: 'q', date: T, monthId: M, amount: 50 * K, label: 'cafe', sourceText: 'cafe 50k' }],
       tags: [{ id: 'tag:a', name: 'a' }],
-      close: { actualIncome: 0, plannedIncome: 0, actualFixed: 0, plannedExpense: 0, quickInBudget: 0, quickUnplanned: 0, actualNet: 0 },
+      close: { actualIncome: 0, plannedIncome: 0, actualFixed: 0, plannedExpense: 0, quickSpent: 0, actualNet: 0 },
     };
     const st = monthStats(input);
     expect(st.total).toBe(260 * K);

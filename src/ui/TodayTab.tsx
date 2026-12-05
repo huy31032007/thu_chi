@@ -5,6 +5,7 @@ import { addDays, ddmm, diffDays, longDate, type ISODate } from '../core/dates';
 import { fmtK, speakVnd } from '../core/money';
 import { effectiveItems, paidOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
+import { earnedOf } from '../core/sessions';
 import { SessionControls, sessionSummary } from './SessionControls';
 import { defaultEntryAmount, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
 import { Check, CountUp, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
@@ -103,7 +104,7 @@ export function TodayTab(p: Props) {
   const backupAge = s.settings.lastBackupAt ? diffDays(t, s.settings.lastBackupAt.slice(0, 10)) : null;
   const tracked = items.filter((i) => i.section === 'income' && (i.tracksEntries || (i.entryCount ?? 0) > 0));
   const sessionItems = items.filter((i) => i.bySession && i.section === 'expense');
-  const eduOut = sessionItems.filter((i) => i.section === 'expense').reduce((a, i) => a + i.unitAmount * (i.sessionsDone ?? 0), 0);
+  const eduOut = sessionItems.filter((i) => i.section === 'expense').reduce((a, i) => a + earnedOf(i), 0);
 
   return (
     <main class="screen" aria-labelledby="today-h">
@@ -274,7 +275,7 @@ export function TodayTab(p: Props) {
                     <span class="t">{it.label}</span>
                     <span class="s">{sessionSummary(it, false)}</span>
                   </span>
-                  <Money v={it.unitAmount * (it.sessionsDone ?? 0)} class="amt" />
+                  <Money v={earnedOf(it)} class="amt" />
                 </div>
                 <SessionControls item={it} month={m} t={t} />
               </div>

@@ -9,19 +9,50 @@ export const MAX_ENTRY_AMOUNT = 1_000_000_000;
 /** id bút toán tiền vào của một buổi con đã nhận (tất định để hai máy gộp đúng). */
 export const entryLedgerId = (entryId: string) => `ent:${entryId}`;
 
-/** Lỗi nhập một buổi con (tiếng Việt) hoặc null nếu hợp lệ. */
-export function validateEntry(date: string, amount: number | null): string | null {
+export const MAX_ENTRY_COUNT = 200;
+
+/** Tiền của một dòng buổi = đơn giá 1 buổi (đã chốt) × số buổi. */
+export const entryAmount = (rate: number, count: number): number => rate * count;
+
+/** Lỗi nhập một buổi con (tiếng Việt) hoặc null nếu hợp lệ. `count` bỏ trống = 1 buổi. */
+export function validateEntry(date: string, amount: number | null, count?: number | null): string | null {
   if (!isValidISO(date)) return 'Ngày không hợp lệ';
+  if (count !== undefined && count !== null && (!Number.isInteger(count) || count < 1 || count > MAX_ENTRY_COUNT)) return `Số buổi phải là số nguyên từ 1 đến ${MAX_ENTRY_COUNT}`;
   if (amount === null || !Number.isSafeInteger(amount) || amount < 0) return 'Nhập số tiền nhận được, vd 160 hoặc 150k';
   if (amount > MAX_ENTRY_AMOUNT) return 'Số tiền quá lớn';
   return null;
 }
 
-export function makeEntry(id: string, itemId: string, monthId: MonthId, date: ISODate, amount: number, note?: string): ItemEntry {
-  const err = validateEntry(date, amount);
-  if (err) throw new RangeError(err);
+/**
+ * Tạo một dòng buổi. `amount` null/undefined + có `rate` → tiền = rate × count (khoá đơn giá lúc ghi).
+ * `count` = 1 thì không lưu (mặc định 1).
+ */
+export function makeEntry(
+  id: string,
+  itemId: string,
+  monthId: MonthId,
+  date: ISODate,
+  amount: number | null | undefined,
+  note?: string,
+  opts: { count?: number; rate?: number } = {},
+): ItemEntry {
+  const count = opts.count ?? 1;
+  const rate = opts.rate;
+  const money = amount ?? (rate !== undefined ? entryAmount(rate, count) : null);
+  const err = validateEntry(date, money, count);
+  if (err || money === null) throw new RangeError(err ?? 'Nhập số tiền');
   const n = note ? note.replace(/\s+/g, ' ').trim().slice(0, MAX_ENTRY_NOTE) : '';
-  return { id, itemId, monthId, date, amount, received: false, ...(n ? { note: n } : {}) };
+  return {
+    id,
+    itemId,
+    monthId,
+    date,
+    amount: money,
+    received: false,
+    ...(count !== 1 ? { count } : {}),
+    ...(rate !== undefined ? { rate } : {}),
+    ...(n ? { note: n } : {}),
+  };
 }
 
 /**
@@ -49,11 +80,13 @@ export interface EntryStats {
 export function entryStats(xs: readonly ItemEntry[]): EntryStats {
   let total = 0;
   let received = 0;
+  let lessons = 0;
   for (const e of xs) {
     total += e.amount;
+    lessons += e.count ?? 1;
     if (e.received) received += e.amount;
   }
-  return { count: xs.length, total, received, pending: total - received };
+  return { count: lessons, total, received, pending: total - received };
 }
 
 /**
@@ -73,6 +106,13 @@ export function applyEntries(items: PlanItem[], entries: readonly ItemEntry[], m
   const out = items.map((it) => {
     if (it.section !== 'income') return it;
     const xs = by.get(it.id);
+    // Khoản ghi theo buổi (dạy kèm): tiền tháng này CHỈ từ buổi của tháng này. Chưa dạy buổi nào = 0đ,
+    // không dùng số dự kiến (thường là tiền tháng trước còn nằm trong kế hoạch được chép sang).
+    if (!xs && it.tracksEntries) {
+      if (it.amount === 0 && it.entryCount === 0 && it.entryTotal === 0 && it.entryReceived === 0) return it;
+      changed = true;
+      return { ...it, amount: 0, entryCount: 0, entryTotal: 0, entryReceived: 0 };
+    }
     if (!xs) {
       if (it.entryCount === undefined) return it;
       changed = true;

@@ -32,9 +32,9 @@ Thử với ngày giả: thêm `?today=2026-12-01` vào URL.
 src/core/            TypeScript thuần, không phụ thuộc UI (dùng lại được khi chuyển sang Expo)
   dates.ts           LocalDate "YYYY-MM-DD" tính bằng số ngày nguyên (không dùng Date → không lệch UTC+7)
   money.ts           định dạng tiền (số nguyên đồng, hiển thị "k"), đọc số cho VoiceOver
-  ledger.ts          chi nhanh, đối soát số dư, ngân sách linh hoạt (phong bì, không trừ kép)
+  ledger.ts          chi nhanh, đối soát số dư
   autopay.ts         cảnh báo thẻ tự trừ 3 ngày tới (gồm đệm tỷ giá USD)
-  deficit.ts         gợi ý gỡ hụt: cắt theo thứ tự hoặc dời khoản không bắt buộc (tối đa 2 cách)
+  deficit.ts         gợi ý gỡ hụt: dời khoản không bắt buộc qua kỳ thu kế tiếp (tối đa 2 cách)
   rollover.ts        chốt tháng: thu/chi thực tế, phần dư, đề xuất chuyển phần dư sang chứng khoán
   parser/expr.ts     tính biểu thức: hậu tố k/tr/củ/đ, 1tr6, 1.375, ×, + − /, ngoặc (shunting-yard, không eval)
   parser/line.ts     tách nhãn + số tiền, viết tắt (ngy → Người yêu)
@@ -53,11 +53,10 @@ tests/               Vitest, dùng đúng số liệu ghi chú gốc và bảng 
 - **Ngân sách** (`computeMonth`): thu 4.840k − chi 2.720k = còn lại 2.120k; trừ đi chơi 500k, người yêu 1.000k → khoản hứng dư 620k, toàn bộ về chứng khoán. Khi thiếu: cắt chứng khoán → người yêu → đi chơi (đổi được trong Cài đặt); khoản bắt buộc và xăng không bị cắt.
 - **Tiêu được hôm nay** (`safeToSpend`): số tiền lớn nhất tiêu được hôm nay mà không ngày nào sau đó (trong 45 ngày, chế độ Thận trọng) tụt dưới **mức giữ lại**. Chỉ trừ khoản chi đã đến hạn (đến kỳ thu kế tiếp), không trừ phần dư dự kiến hay quỹ nào khác: số dư − khoản đến hạn − mức giữ lại.
 - **Thận trọng**: tiền vào tính theo ngày về muộn nhất (ngày dự kiến + số ngày có thể trễ), trong cùng ngày trừ tiền ra trước.
-- **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → khoản linh hoạt theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
+- **Chia khoản tiền vừa nhận** (`splitInflow`): giữ cho khoản bắt buộc → thiết yếu đến hạn trước ngày về muộn nhất của khoản thu kế tiếp (số dư sẵn có che khoản sớm nhất trước) → khoản phân bổ theo tỷ lệ → chứng khoán chỉ khi là khoản thu cuối tháng.
 - **Ghi chép**: kế hoạch + đánh dấu đã trả/đã nhận, cộng thêm **Chi nhanh** (`cafe 45k`) và **Đối soát số dư**. Mọi thay đổi số dư là một bút toán; tick "Chứng khoán" trong bảng chia là bút toán chuyển ra khỏi ví chi tiêu.
-- **Ngân sách linh hoạt (phong bì)**: tiền chia vào Đi chơi/Người yêu được giữ riêng và trừ khỏi Tiêu được. Chi nhanh gắn ngân sách → số dư và tiền giữ cùng giảm → Tiêu được không đổi. Chi đột xuất → Tiêu được giảm ngay.
-- **Khoản thu theo buổi** (dạy kèm, dạy thêm…): mỗi khoản thu trong Kế hoạch có thể ghi **từng buổi** (ngày, số tiền nhận được, ghi chú; thêm nhanh chỉ cần số tiền). Tổng khoản = tổng các buổi. Mỗi buổi có ô tích **đã nhận**: tích thì tiền cộng vào số dư, bỏ tích thì trả lại; hoặc bật **Nhận tiền luôn** khi thêm. Khoản thu không có buổi cũng có ô tích đã nhận ngay trong Kế hoạch. Tab Hôm nay có thẻ **Buổi trong tháng** với nút **+ buổi** để ghi nhanh.
-- **Đi học** (khoản chi theo buổi trong Kế hoạch): bật "Tính theo buổi" ở khoản chi, mỗi lần bấm +1 tiền chi tự tăng.
+- **Khoản thu theo buổi** (dạy kèm, dạy thêm…): mỗi khoản thu trong Kế hoạch có thể ghi **từng buổi** (ngày, số tiền nhận được, ghi chú; thêm nhanh chỉ cần số tiền). Tổng khoản = tổng các buổi. Mỗi buổi có ô tích **đã nhận**: tích thì tiền cộng vào số dư, bỏ tích thì trả lại; hoặc bật **Nhận tiền luôn** khi thêm. Khoản thu không có buổi cũng có ô tích đã nhận ngay trong Kế hoạch. Tab Hôm nay có thẻ **Buổi trong tháng** với nút **+ buổi** để ghi nhanh. Mỗi dòng ghi được **N buổi**; tiền điền sẵn = **đơn giá 1 buổi** (số tiền của khoản) × N và được **chốt** vào dòng đó (đổi đơn giá sau không làm đổi buổi cũ). Tháng chưa dạy buổi nào thì khoản = 0đ (không lấy số dự kiến).
+- **Đi học** (khoản chi theo buổi trong Kế hoạch): bật "Tính theo buổi" ở khoản chi, mỗi lần bấm +1 tiền chi tự tăng. Mỗi buổi chốt đơn giá lúc ghi (schema 8), nên đổi học phí không làm đổi tiền các buổi đã học.
 - **Hoàn tác**: mọi thao tác có toast Hoàn tác 5 giây.
 
 ## Còn thiếu (cần số liệu thật)
