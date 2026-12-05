@@ -10,7 +10,7 @@ import { autoSession, composeSource, copyPlan, GROUP_EXPENSE_EXTRA, groupIdOf, g
 import { closeMonth as computeClose } from '../core/rollover';
 import { budgetId, type Budget } from '../core/budget';
 import { extractTags, tagIdOf, withTags } from '../core/tags';
-import { entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
+import { entryAmount, entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../core/entries';
 import { makeSession, MAX_SESSIONS_PER_ITEM, paysNextMonth, pickTuition, remapSessions, removeLatestSession, sessionsDoneMap, unpaidSessions } from '../core/sessions';
 import { matchesTag } from '../core/planView';
 import type { LedgerEntry, PlanGroup, PlanItem, QuickExpense, Section, Tag, WalletTag } from '../core/types';
@@ -591,15 +591,18 @@ export function addItemEntry(
   m: MonthId,
   t: ISODate,
   amountText: string,
-  opts: { date?: ISODate; note?: string; received?: boolean } = {},
+  opts: { date?: ISODate; note?: string; received?: boolean; count?: number } = {},
 ): EntryResult {
   const it = findItem(m, itemId);
   if (!it || it.section !== 'income') return { ok: false, field: 'amount', message: 'Không tìm thấy khoản thu' };
   const date = opts.date ?? entryDate(m, t);
   const amt = parseAmount(amountText);
-  const err = validateEntry(date, amt.ok ? amt.amount : null);
+  const count = opts.count ?? 1;
+  const err = validateEntry(date, amt.ok ? amt.amount : null, count);
   if (err || !amt.ok) return { ok: false, field: !isValidISO(date) ? 'date' : 'amount', message: amt.ok ? (err as string) : amt.message };
-  let e = makeEntry(newId(), itemId, m, date, amt.amount, opts.note);
+  // Đơn giá 1 buổi chỉ được chốt khi tiền đúng bằng đơn giá × số buổi (không thì là số tự nhập, không có rate).
+  const rate = it.unitAmount > 0 && amt.amount === entryAmount(it.unitAmount, count) ? it.unitAmount : undefined;
+  let e = makeEntry(newId(), itemId, m, date, amt.amount, opts.note, { count, rate });
   if (opts.received) e = { ...e, received: true, receivedAt: t };
   const ent = e;
   commit(opts.received ? `Đã nhận ${it.label}.` : `Đã thêm buổi ${it.label}.`, (st) => {
@@ -638,7 +641,7 @@ function markTracks(months: AppState['months'], itemId: string): AppState['month
 }
 
 /** Sửa ngày / số tiền / ghi chú. Buổi đã nhận: đổi số tiền thì bút toán tiền vào đổi theo (số dư đúng). */
-export function updateItemEntry(id: string, patch: { date?: ISODate; amountText?: string; note?: string }): EntryResult {
+export function updateItemEntry(id: string, patch: { date?: ISODate; amountText?: string; note?: string; count?: number }): EntryResult {
   const cur = state.entries.find((x) => x.id === id);
   if (!cur) return { ok: false, field: 'amount', message: 'Không tìm thấy buổi' };
   const date = patch.date ?? cur.date;
@@ -648,7 +651,10 @@ export function updateItemEntry(id: string, patch: { date?: ISODate; amountText?
     if (!r.ok) return { ok: false, field: 'amount', message: r.message };
     amount = r.amount;
   }
-  const err = validateEntry(date, amount);
+  const count = patch.count ?? cur.count ?? 1;
+  // Đổi số buổi mà không gõ tiền riêng: tính lại theo đơn giá đã chốt của CHÍNH buổi này (không theo đơn giá hiện tại của khoản).
+  if (patch.amountText === undefined && count !== (cur.count ?? 1) && cur.rate !== undefined && Number.isInteger(count) && count >= 1) amount = entryAmount(cur.rate, count);
+  const err = validateEntry(date, amount, count);
   if (err) return { ok: false, field: !isValidISO(date) ? 'date' : 'amount', message: err };
   const note = patch.note !== undefined ? patch.note.replace(/\s+/g, ' ').trim().slice(0, 200) : cur.note;
   // Buổi thuộc tháng của NGÀY buổi (tiền kế hoạch tháng đó). Dời sang tháng khác chỉ khi khoản có trong kế hoạch tháng mới
@@ -665,9 +671,11 @@ export function updateItemEntry(id: string, patch: { date?: ISODate; amountText?
     }
   }
   commit('Đã lưu buổi.', (st) => {
-    const { note: _n, ...rest } = cur;
-    void _n;
-    const nextEntry = { ...rest, date, monthId, amount, ...(note ? { note } : {}) };
+    const { note: _n, count: _c, rate: _r, ...rest } = cur;
+    void _n, void _c, void _r;
+    // Giữ đơn giá chốt chỉ khi tiền vẫn = rate × count.
+    const keepRate = cur.rate !== undefined && amount === entryAmount(cur.rate, count);
+    const nextEntry = { ...rest, date, monthId, amount, ...(count !== 1 ? { count } : {}), ...(keepRate ? { rate: cur.rate } : {}), ...(note ? { note } : {}) };
     let next: AppState = { ...st, entries: st.entries.map((x) => (x.id === id ? nextEntry : x)) };
     if (cur.received && amount !== cur.amount) {
       const lid = entryLedgerId(id);

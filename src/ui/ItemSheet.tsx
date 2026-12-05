@@ -139,7 +139,7 @@ export function ItemSheet({ s, month, item, onClose, onDelete }: Props) {
             <input type="text" placeholder="vd: gửi mẹ, hạn 15" maxLength={200} value={note} autocomplete="off" onInput={(e) => setNote(e.currentTarget.value)} />
           </label>
           <label class="form-row">
-            <span>Số tiền mỗi lần</span>
+            <span>{section === 'income' && (item.tracksEntries || (item.entryCount ?? 0) > 0) ? 'Đơn giá 1 buổi' : 'Số tiền mỗi lần'}</span>
             <input type="text" inputMode="decimal" placeholder="vd 130 hoặc 1tr6" value={unitText} onInput={(e) => setUnitText(e.currentTarget.value)} />
           </label>
           {!sessionMode && (
