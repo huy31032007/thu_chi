@@ -27,7 +27,7 @@ describe('gói phân tích', () => {
       { kind: 'expense', id: 'b', date: '2026-12-03', monthId: '2026-12', amount: 100_000, label: 'xăng', sourceText: 'xăng 100k' },
       { kind: 'expense', id: 'c', date: '2026-11-03', monthId: '2026-11', amount: 999_000, label: 'cũ', sourceText: 'cũ 999k' },
     ],
-    close: { actualIncome: 0, plannedIncome: 0, actualFixed: 0, plannedExpense: 0, quickInBudget: 0, quickUnplanned: 145_000, actualNet: -145_000 },
+    close: { actualIncome: 0, plannedIncome: 0, actualFixed: 0, plannedExpense: 0, quickSpent: 145_000, actualNet: -145_000 },
   };
   it('cộng chi theo nhãn, khoản không nhãn vào nhóm riêng, chỉ tính đúng tháng', () => {
     const st = monthStats(input);

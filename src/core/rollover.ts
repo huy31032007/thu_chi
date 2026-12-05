@@ -22,8 +22,7 @@ export interface MonthClose {
   plannedExpense: number;
   actualIncome: number;
   actualFixed: number;
-  quickInBudget: number;
-  quickUnplanned: number;
+  quickSpent: number;
   transferred: { stocks: number };
   adjustments: number;
   /** Thu thực tế − chi thực tế − đã chuyển + điều chỉnh. */
@@ -53,20 +52,17 @@ export function closeMonth(inp: MonthCloseInput): MonthClose {
     if (o.section === 'income') actualIncome += amt;
     else actualFixed += amt;
   }
-  let quickInBudget = 0;
-  let quickUnplanned = 0;
+  let quickSpent = 0;
   let adjustments = 0;
   const transferred = { stocks: 0 };
   for (const e of inp.ledger) {
     if (e.monthId !== m) continue;
-    if (e.kind === 'expense') {
-      if (e.budgetItemId) quickInBudget += e.amount;
-      else quickUnplanned += e.amount;
-    } else if (e.kind === 'income') actualIncome += e.amount;
+    if (e.kind === 'expense') quickSpent += e.amount;
+    else if (e.kind === 'income') actualIncome += e.amount;
     else if (e.kind === 'adjust') adjustments += e.delta;
     else if (e.kind === 'transfer') transferred.stocks += e.amount;
   }
-  const actualNet = actualIncome - actualFixed - quickInBudget - quickUnplanned - transferred.stocks + adjustments;
+  const actualNet = actualIncome - actualFixed - quickSpent - transferred.stocks + adjustments;
   const leftover = Math.max(0, Math.min(actualNet, inp.maxTransferable));
   return {
     monthId: m,
@@ -74,8 +70,7 @@ export function closeMonth(inp: MonthCloseInput): MonthClose {
     plannedExpense: inp.summary.expense,
     actualIncome,
     actualFixed,
-    quickInBudget,
-    quickUnplanned,
+    quickSpent,
     transferred,
     adjustments,
     actualNet,

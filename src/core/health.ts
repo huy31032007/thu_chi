@@ -19,7 +19,7 @@ export interface HealthInput {
   current: MonthFlow;
   /** Các tháng đã qua có dữ liệu, cũ → mới, không gồm tháng đang xét (tối đa 12 tháng gần nhất được dùng). */
   history: readonly MonthFlow[];
-  /** Chi nhanh không gắn ngân sách linh hoạt (chi đột xuất), đồng. */
+  /** Chi nhanh (không tính nộp học phí), đồng. */
   unplanned: number;
   /** Từng nhóm ngân sách trần của tháng: hạn mức và thực chi. */
   budgets: readonly { limit: number; spent: number }[];
@@ -106,7 +106,7 @@ export function computeMetrics(i: HealthInput): Metric[] {
   } else out.push(none(sv, 'Chưa có khoản thu trong tháng nên chưa tính được.'));
 
   // Chi ngoài kế hoạch = U/C
-  const up = { id: 'unplanned' as const, name: 'Chi ngoài kế hoạch', formula: 'chi nhanh không gắn ngân sách / tổng chi tiêu dùng' };
+  const up = { id: 'unplanned' as const, name: 'Chi ngoài kế hoạch', formula: 'chi nhanh / tổng chi tiêu dùng' };
   if (C > 0) {
     const v = i.unplanned / C;
     const lv = level(v, (x) => x <= 0.05, (x) => x <= 0.15);

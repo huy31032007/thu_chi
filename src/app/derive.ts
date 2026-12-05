@@ -18,7 +18,6 @@ import {
 import { addMonths, monthOf, type ISODate, type MonthId } from '../core/dates';
 import { suggestDeficitFixes, type DeficitReport } from '../core/deficit';
 import { computeMonth, type MonthSummary } from '../core/engine';
-import { envelopeStatus, totalHeld, type EnvelopeStatus } from '../core/ledger';
 import { applyEntries } from '../core/entries';
 import { applySessions, sessionsDoneMap, unpaidSessionsMap } from '../core/sessions';
 import type { PlanItem } from '../core/types';
@@ -79,21 +78,6 @@ export function horizonOccurrences(s: AppState, t: ISODate): Occurrence[] {
   return memo(s, `hor:${m0}`, () => [0, 1, 2, 3].flatMap((k) => monthOccurrences(s, addMonths(m0, k))));
 }
 
-/** Tiền đã chia vào từng ngân sách linh hoạt trong tháng (theo bảng chia của các khoản thu). */
-export function fundedFor(s: AppState, m: MonthId, excludeOcc?: string): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const sp of Object.values(s.splits)) {
-    if (sp.monthId !== m || sp.inflowOccId === excludeOcc) continue;
-    for (const r of sp.rows) {
-      if (r.kind === 'alloc') {
-        const id = r.key.slice('alloc:'.length);
-        out[id] = (out[id] ?? 0) + r.amount;
-      }
-    }
-  }
-  return out;
-}
-
 /** Đã chia trong tháng theo khoá bảng chia ("stocks", "alloc:<id>"). */
 export function allocDoneFor(s: AppState, m: MonthId, excludeOcc?: string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -109,25 +93,18 @@ export function allocDoneFor(s: AppState, m: MonthId, excludeOcc?: string): Reco
   return out;
 }
 
-export function envelopesOf(s: AppState, m: MonthId): EnvelopeStatus[] {
-  return memo(s, `env:${m}`, () => envelopeStatus(effectiveItems(s, m), summaryOf(s, m), s.ledger, m, fundedFor(s, m)));
-}
-
 export interface TodayView {
   occ: Occurrence[];
   days: ForecastDay[];
-  held: number;
   sts: SafeToSpend;
   shortfalls: Shortfall[];
   late: Occurrence[];
   autopay: AutoPayAlert | null;
-  envelopes: EnvelopeStatus[];
   summary: MonthSummary;
 }
 
 export function forecastDays(s: AppState, t: ISODate, mode: Mode, days = HORIZON_DAYS): ForecastDay[] {
   return memo(s, `fc:${t}:${mode}:${days}`, () => {
-    const held = totalHeld(envelopesOf(s, monthOf(t)));
     return forecast({
       balance: s.balance,
       today: t,
@@ -136,7 +113,6 @@ export function forecastDays(s: AppState, t: ISODate, mode: Mode, days = HORIZON
       mode,
       days,
       floor: s.settings.floor,
-      held,
     });
   });
 }
@@ -145,20 +121,16 @@ export function todayView(s: AppState, t: ISODate): TodayView {
   return memo(s, `today:${t}`, () => {
     const m = monthOf(t);
     const occ = horizonOccurrences(s, t);
-    const envelopes = envelopesOf(s, m);
-    const held = totalHeld(envelopes);
     const days = forecastDays(s, t, 'safe');
-    const sts = safeToSpend(occ, s.status, t, s.balance, s.settings.floor, held);
+    const sts = safeToSpend(occ, s.status, t, s.balance, s.settings.floor);
     const summary = summaryOf(s, m);
     return {
       occ,
       days,
-      held,
       sts,
-      shortfalls: findShortfalls(days, s.settings.floor, occ, s.status, held),
+      shortfalls: findShortfalls(days, s.settings.floor, occ, s.status),
       late: lateIncomes(occ, s.status, t),
       autopay: computeUpcomingAutoPayAlert({ occurrences: occ, status: s.status, today: t, available: Math.max(0, s.balance - s.settings.floor) }, 3),
-      envelopes,
       summary,
     };
   });
@@ -176,10 +148,7 @@ export function deficitReport(s: AppState, t: ISODate): DeficitReport {
         mode: 'safe',
         days: HORIZON_DAYS,
         floor: s.settings.floor,
-        held: v.held,
       },
-      envelopes: v.envelopes,
-      cutOrder: s.settings.cutOrder,
     });
   });
 }
