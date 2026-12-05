@@ -42,8 +42,9 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
     budgets.map((b) => b.tagId),
     txns,
   );
-  const byTag = spendByTag(txns);
-  const budgetOf = new Map(budgets.map((b) => [b.tagId, b.limit]));
+  // Chỉ nhãn CHƯA có ngân sách (nhãn có hạn mức đã nằm ở mục trên).
+  const budgeted = new Set(budgets.map((b) => b.tagId));
+  const byTag = spendByTag(txns).filter((o) => !budgeted.has(o.tagId));
   const allocated = budgets.reduce((a, b) => a + b.limit, 0);
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const isCurrent = month === t.slice(0, 7);
@@ -194,13 +195,12 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
 
       <section class="group" aria-labelledby="bud-tags-h">
         <h2 class="group-h" id="bud-tags-h">
-          Đã chi theo nhãn · tháng {monthNum(month)}
+          Chi ngoài ngân sách · tháng {monthNum(month)}
         </h2>
         <div class="card">
-          {byTag.length === 0 && <div class="row l2">Chưa có khoản chi nào trong tháng.</div>}
+          {byTag.length === 0 && <div class="row l2">Không có khoản chi nào ngoài các nhãn đã có ngân sách.</div>}
           {byTag.map((o) => {
             const key = 'tag:' + o.tagId;
-            const limit = o.tagId ? budgetOf.get(o.tagId) : undefined;
             const share = totalExpense > 0 ? Math.round((o.amount / totalExpense) * 100) : 0;
             return (
               <div key={o.tagId || '__none'}>
@@ -211,7 +211,6 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
                   </span>
                   <span class="num">
                     <b>{fmtK(o.amount)}</b>
-                    {limit ? <span class="l2"> / {fmtK(limit)}</span> : null}
                   </span>
                 </button>
                 {open[key] && <TxnList txns={o.txns} empty="" />}
@@ -219,7 +218,7 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
             );
           })}
         </div>
-        <p class="group-f">Khoản có nhiều nhãn được tính ở từng nhãn nên cộng các dòng có thể lớn hơn tổng chi {fmtK(totalExpense)}. Chạm một nhãn để xem từng khoản.</p>
+        <p class="group-f">Các nhãn đã có ngân sách nằm ở mục trên. Khoản có nhiều nhãn được tính ở từng nhãn. Chạm một nhãn để xem từng khoản.</p>
       </section>
 
       {sheet && <BudgetSheet s={s} month={month} state={sheet} onClose={() => setSheet(null)} />}
