@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { ddmm, isValidISO, longDate, monthOf, WEEKDAY_SHORT, weekday, type ISODate, type MonthId } from '../core/dates';
-import { entriesOfItem, MAX_ENTRY_AMOUNT } from '../core/entries';
+import { entriesOfItem, entryAmount, MAX_ENTRY_AMOUNT, MAX_ENTRY_COUNT } from '../core/entries';
 import { fmtK } from '../core/money';
 import type { ItemEntry, PlanItem } from '../core/types';
 import { addItemEntry, deleteItemEntry, parseAmount, toggleEntryReceived, toggleItemReceived, updateItemEntry, type AppState } from '../app/state';
@@ -17,13 +17,30 @@ export function entrySummary(it: PlanItem): string {
   return `${n} buổi · đã nhận ${fmtK(got)} · chưa nhận ${fmtK(left)}`;
 }
 
-/** Số tiền điền sẵn cho buổi mới: buổi gần nhất, không có thì đơn giá của khoản (khi có nhiều lần). */
-export function defaultEntryAmount(s: AppState, it: PlanItem, month: MonthId): string {
+/** Số tiền điền sẵn cho buổi mới: đơn giá 1 buổi × số buổi; khoản chưa có đơn giá thì lấy buổi gần nhất. */
+export function defaultEntryAmount(s: AppState, it: PlanItem, month: MonthId, count = 1): string {
+  if (it.unitAmount > 0) return toInput(entryAmount(it.unitAmount, count));
   const last = entriesOfItem(s.entries, it.id, month)[0];
-  if (last) return toInput(last.amount);
-  if (it.quantity > 1) return toInput(it.unitAmount);
-  return '';
+  return last ? toInput(last.amount) : '';
 }
+
+/** Bước chỉnh số buổi (−/+, vùng chạm 44px). */
+function CountStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <span class="stepper" role="group" aria-label="Số buổi">
+      <button type="button" aria-label="Bớt 1 buổi" disabled={value <= 1} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <output aria-live="polite">{value}</output>
+      <button type="button" aria-label="Thêm 1 buổi" disabled={value >= MAX_ENTRY_COUNT} onClick={() => onChange(value + 1)}>
+        +
+      </button>
+    </span>
+  );
+}
+
+/** Chữ phụ của một dòng buổi: "3 buổi × 160k" khi nhiều buổi và có đơn giá chốt. */
+export const entryRateText = (e: ItemEntry): string => ((e.count ?? 1) > 1 && e.rate !== undefined ? `${e.count} buổi × ${fmtK(e.rate)}` : (e.count ?? 1) > 1 ? `${e.count} buổi` : '');
 
 export const defaultEntryDate = (m: MonthId, t: ISODate): ISODate => (monthOf(t) === m ? t : `${m}-01`);
 
@@ -65,6 +82,15 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
   const [amount, setAmount] = useState(adding ? state.amount : toInput(state.entry.amount));
   const [date, setDate] = useState<ISODate>(adding ? defaultEntryDate(state.month, t) : state.entry.date);
   const [note, setNote] = useState(adding ? '' : (state.entry.note ?? ''));
+  const [count, setCount] = useState(adding ? 1 : (state.entry.count ?? 1));
+  // Thêm: đơn giá hiện tại của khoản; sửa: đơn giá đã chốt của chính buổi (không có → giữ tiền đã gõ).
+  const unit = adding ? state.item.unitAmount : (state.entry.rate ?? 0);
+  const [touched, setTouched] = useState(adding ? !(unit > 0 && state.amount === toInput(unit)) : false);
+  const changeCount = (n: number) => {
+    setCount(n);
+    if (!touched && unit > 0) setAmount(toInput(entryAmount(unit, n)));
+    setErr(null);
+  };
   const [received, setReceived] = useState(adding ? state.received : false);
   const [err, setErr] = useState<{ field: 'date' | 'amount'; message: string } | null>(null);
   const label = adding ? state.item.label : state.label;
@@ -75,8 +101,8 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
   const submit = (e: Event) => {
     e.preventDefault();
     const r = adding
-      ? addItemEntry(state.item.id, state.month, t, amount, { date, note, received })
-      : updateItemEntry(state.entry.id, { date, amountText: amount, note });
+      ? addItemEntry(state.item.id, state.month, t, amount, { date, note, received, count })
+      : updateItemEntry(state.entry.id, { date, note, count, ...(touched || count === (state.entry.count ?? 1) || unit === 0 ? { amountText: amount } : {}) });
     if (!r.ok) return setErr({ field: r.field, message: r.message });
     if (adding) lastReceived = received;
     onClose();
@@ -86,6 +112,12 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
     <Sheet onClose={onClose} labelledBy="entry-h">
       <SheetTop id="entry-h" title={adding ? `Thêm buổi · ${label}` : `Sửa buổi · ${label}`} onClose={onClose} />
       <form class="stack" onSubmit={submit} style={{ gap: '14px' }}>
+        <div class="ent-field">
+          <span class="ent-count-row">
+            <span id="ent-cnt-l">Số buổi</span>
+            <CountStepper value={count} onChange={changeCount} />
+          </span>
+        </div>
         <div class="ent-field">
           <label for="ent-amt">Số tiền nhận được</label>
           <input
@@ -102,6 +134,7 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
             aria-describedby="ent-amt-hint"
             onInput={(e) => {
               setAmount(e.currentTarget.value);
+              setTouched(true);
               setErr(null);
             }}
           />
@@ -198,6 +231,7 @@ function EntriesPanel({
             <span class="ent-date">
               {ddmm(e.date)} · {WEEKDAY_SHORT[weekday(e.date)]}
             </span>
+            {entryRateText(e) && <span class="ent-note num">{entryRateText(e)}</span>}
             {e.note && <span class="ent-note">{e.note}</span>}
           </div>
           <Money v={e.amount} class={'ent-amt' + (e.received ? ' got' : '')} />

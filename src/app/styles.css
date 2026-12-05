@@ -1754,6 +1754,13 @@ body:has(.scrim) .toast {
   color: var(--label-2);
   overflow-wrap: anywhere;
 }
+.ent-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
 .ent-amt {
   flex: none;
   font-family: var(--font-display);
