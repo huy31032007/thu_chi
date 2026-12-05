@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { budgetLines, effectiveBudgets, fmtPct, incomeRatio, outsideBudget, parseLimit, spendByTag, type BudgetLine, type SpendTxn } from '../core/budget';
+import { budgetLines, effectiveBudgets, fmtPct, incomeRatio, parseLimit, spendByTag, type BudgetLine, type SpendTxn } from '../core/budget';
 import { addMonths, ddmm, monthNum, monthTitle, type ISODate, type MonthId } from '../core/dates';
 import { fmtK, speakVnd } from '../core/money';
 import { cleanTagName, tagIdOf } from '../core/tags';
@@ -38,10 +38,6 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
   const txns = monthExpenseTxns(s, month);
   const budgets = effectiveBudgets(s.budgets, month, s.tags.map((x) => x.id));
   const lines = budgetLines(budgets, txns, nameOf);
-  const outside = outsideBudget(
-    budgets.map((b) => b.tagId),
-    txns,
-  );
   // Chỉ nhãn CHƯA có ngân sách (nhãn có hạn mức đã nằm ở mục trên).
   const budgeted = new Set(budgets.map((b) => b.tagId));
   const byTag = spendByTag(txns).filter((o) => !budgeted.has(o.tagId));
@@ -155,41 +151,6 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
               );
             })}
           </div>
-
-          {outside.total > 0 && (
-            <article class="card budget-card budget-outside">
-              <div class="budget-top">
-                <span class="budget-name">Chưa đặt hạn mức</span>
-                <span class="num" style={{ marginLeft: 'auto', fontWeight: 700 }}>
-                  {fmtK(outside.total)}
-                </span>
-              </div>
-              <p class="budget-foot">Khoản chi thuộc các nhãn chưa có ngân sách tháng {monthNum(month)}. Đặt hạn mức để theo dõi riêng.</p>
-              <div class="outside-list">
-                {outside.byTag.map((o) => (
-                  <div class="outside-row" key={o.tagId || '__none'}>
-                    <span class="tag-dot" style={{ background: o.tagId ? tagColor(o.tagId) : 'var(--label-3)' }} aria-hidden="true" />
-                    <span class="grow">
-                      {nameOf(o.tagId)} <span class="l2">· {o.count} khoản</span>
-                    </span>
-                    <span class="num">{fmtK(o.amount)}</span>
-                    {o.tagId && s.tags.some((x) => x.id === o.tagId) && (
-                      <button class="text-btn" onClick={() => setSheet({ mode: 'new', tagId: o.tagId })}>
-                        Đặt hạn mức
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <button class="text-btn outside-more" aria-expanded={!!open.__out} onClick={() => toggle('__out')}>
-                <span class={'folder-chev' + (open.__out ? ' open' : '')} aria-hidden="true">
-                  <IconChevron size={14} />
-                </span>
-                {open.__out ? 'Ẩn các khoản' : `Xem ${outside.txns.length} khoản`}
-              </button>
-              {open.__out && <TxnList txns={outside.txns} empty="" />}
-            </article>
-          )}
         </section>
       </div>
 
