@@ -106,6 +106,13 @@ export function applyEntries(items: PlanItem[], entries: readonly ItemEntry[], m
   const out = items.map((it) => {
     if (it.section !== 'income') return it;
     const xs = by.get(it.id);
+    // Khoản ghi theo buổi (dạy kèm): tiền tháng này CHỈ từ buổi của tháng này. Chưa dạy buổi nào = 0đ,
+    // không dùng số dự kiến (thường là tiền tháng trước còn nằm trong kế hoạch được chép sang).
+    if (!xs && it.tracksEntries) {
+      if (it.amount === 0 && it.entryCount === 0 && it.entryTotal === 0 && it.entryReceived === 0) return it;
+      changed = true;
+      return { ...it, amount: 0, entryCount: 0, entryTotal: 0, entryReceived: 0 };
+    }
     if (!xs) {
       if (it.entryCount === undefined) return it;
       changed = true;

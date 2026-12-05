@@ -9,6 +9,7 @@ import { Check, haptic, IconChevron, IconPencil, IconPlus, IconTrash, Money, Not
 /** Chữ phụ của khoản thu có buổi con: "3 buổi · đã nhận 480k · chưa nhận 160k". */
 export function entrySummary(it: PlanItem): string {
   const n = it.entryCount ?? 0;
+  if (n === 0) return 'Chưa có buổi nào';
   const got = it.entryReceived ?? 0;
   const left = (it.entryTotal ?? it.amount) - got;
   // Bỏ vế bằng 0 cho gọn ("chưa nhận 0k" thừa trên màn hẹp).
@@ -310,7 +311,7 @@ export function IncomeRow({
   tags: preact.ComponentChildren;
   below?: preact.ComponentChildren;
 }) {
-  const hasEntries = (it.entryCount ?? 0) > 0;
+  const hasEntries = !!it.tracksEntries || (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
   const allGot = hasEntries && (it.entryReceived ?? 0) >= (it.entryTotal ?? 0) && (it.entryTotal ?? 0) > 0;

@@ -215,20 +215,23 @@ describe('khoản thu có buổi con không sinh lần phát sinh', () => {
   const occOf = () => monthOccurrences(getState(), M);
   const dated = (): AppState => ({ ...seed(), months: { [M]: { id: M, items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
 
-  it('có buổi con thì bỏ lần phát sinh; xoá hết buổi thì quay lại', () => {
+  it('có buổi con thì bỏ lần phát sinh; xoá hết buổi vẫn không dự kiến tiền (khoản đã ghi theo buổi: chưa dạy = 0đ)', () => {
     applyRemoteState(dated());
     expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
     addItemEntry('bao', M, T, '100');
     expect(occOf()).toEqual([]);
     deleteItemEntry(getState().entries[0].id);
-    expect(occOf().map((o) => o.itemId)).toEqual(['bao']);
+    expect(occOf()).toEqual([]);
+    expect(effectiveItems(getState(), M)[0].amount).toBe(0);
   });
 
-  it('chỉ ảnh hưởng tháng có buổi (tháng khác của cùng khoản mượn vẫn sinh)', () => {
+  it('tháng sau chưa dạy buổi nào: không mang tiền tháng này sang (0đ, không lần phát sinh)', () => {
     const base = dated();
     applyRemoteState({ ...base, months: { ...base.months, '2027-01': { id: '2027-01', items: [{ ...baoItem, dateRule: { kind: 'day', day: 20 } }] } } });
     addItemEntry('bao', M, T, '100');
-    expect(monthOccurrences(getState(), '2027-01').map((o) => o.itemId)).toEqual(['bao']);
+    expect(monthOccurrences(getState(), '2027-01')).toEqual([]);
+    expect(effectiveItems(getState(), '2027-01')[0].amount).toBe(0);
+    expect(effectiveItems(getState(), M)[0].amount).toBe(100 * K);
   });
 
   it('đã "nhận cả tháng" rồi thêm buổi nhận luôn: chuyển sang từng buổi, số dư giữ rồi cộng thêm, không đếm đôi', () => {
@@ -419,5 +422,17 @@ describe('số buổi + đơn giá chốt', () => {
     addItemEntry('bao', M, T, '480', { count: 3 });
     toggleEntryReceived(getState().entries[0].id, T);
     expect(getState().balance).toBe(1_480 * K);
+  });
+});
+
+describe('khoản dạy kèm chưa có buổi nào trong tháng', () => {
+  it('tiền = 0, không dùng số dự kiến/tiền tháng trước còn trong kế hoạch', async () => {
+    const { applyEntries } = await import('../src/core/entries');
+    const it0 = { id: 'day', section: 'income', label: 'Dạy bảo', unitAmount: 449_000, quantity: 1, amount: 449_000, tracksEntries: true } as unknown as import('../src/core/types').PlanItem;
+    const prev = { id: 'e1', itemId: 'day', monthId: '2026-11', date: '2026-11-20', amount: 449_000, received: true } as const;
+    const [x] = applyEntries([it0], [prev], '2026-12');
+    expect([x.amount, x.entryCount, x.entryTotal]).toEqual([0, 0, 0]);
+    const [y] = applyEntries([it0], [prev], '2026-11');
+    expect([y.amount, y.entryCount]).toEqual([449_000, 1]);
   });
 });

@@ -302,8 +302,12 @@ export function importNote(m: MonthId, text: string) {
   return r;
 }
 
+const DERIVED_ITEM_KEYS = ['sessionsDone', 'sessionsPrev', 'entryCount', 'entryTotal', 'entryReceived'] as const;
+
 export function updateItem(m: MonthId, id: string, patch: Partial<PlanItem>, opts: { parse?: boolean } = {}): string | null {
   let p2: Partial<PlanItem> = { ...patch };
+  // Trường CHỈ để hiển thị (suy ra từ sổ buổi / buổi con) không bao giờ được lưu vào kế hoạch.
+  for (const k of DERIVED_ITEM_KEYS) delete p2[k];
   if (patch.sourceText !== undefined && opts.parse !== false) {
     const p = parseLine(patch.sourceText, parseOpts());
     if (!p.ok) return p.message;
@@ -735,7 +739,7 @@ export function toggleEntryReceived(id: string, t: ISODate): boolean {
  */
 export function toggleItemReceived(itemId: string, m: MonthId, t: ISODate): boolean {
   const it = findItem(m, itemId);
-  if (!it || (it.section !== 'income' && it.section !== 'expense') || it.entryCount) return false;
+  if (!it || (it.section !== 'income' && it.section !== 'expense') || it.entryCount || it.tracksEntries) return false;
   const sign = it.section === 'income' ? 1 : -1;
   const noun = it.section === 'income' ? 'nhận' : 'chi';
   const occId = `${m}:${itemId}:0`;
