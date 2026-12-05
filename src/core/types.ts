@@ -97,6 +97,10 @@ export interface ItemEntry {
   readonly note?: string;
   readonly received: boolean;
   readonly receivedAt?: ISODate;
+  /** Số buổi trong dòng này (từ schema 8; không có = 1). */
+  readonly count?: number;
+  /** Đơn giá 1 buổi CHỐT lúc ghi (từ schema 8). `amount` = rate × count khi có rate; đổi đơn giá khoản sau đó không đổi dòng này. */
+  readonly rate?: number;
 }
 
 /** Một lần dạy/học đã diễn ra; mỗi lần ghi làm tiền của khoản theo buổi tăng lên. */
@@ -107,6 +111,8 @@ export interface SessionLog {
   readonly date: ISODate;
   /** Số buổi trong lần ghi này (thường 1). */
   readonly count: number;
+  /** Đơn giá 1 buổi CHỐT lúc ghi (từ schema 8). Dữ liệu cũ được điền khi nạp (migrate). */
+  readonly rate?: number;
 }
 
 /** Thư mục do người dùng tạo bên dưới Thu hoặc Chi, vd "Các khoản thu cố định". */

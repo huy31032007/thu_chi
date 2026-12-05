@@ -14,7 +14,7 @@ import type { Budget } from '../core/budget';
 import { sanitizeSynced, type SyncedUsage } from './usage';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export interface MonthData {
   id: MonthId;
@@ -694,5 +694,33 @@ export function migrate(raw: unknown): AppState {
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
   // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).
-  return foldTuitionStatus(v < 6 ? foldMonthStatus(out) : out);
+  return fillSessionRates(foldTuitionStatus(v < 6 ? foldMonthStatus(out) : out));
 }
+
+/** Kế hoạch có hiệu lực của tháng m trong dữ liệu thô: của chính tháng đó, nếu trống thì tháng gần nhất trước đó. */
+function itemsAt(months: Record<MonthId, MonthData>, m: MonthId): PlanItem[] {
+  if (months[m]?.items?.length) return months[m].items;
+  const ids = Object.keys(months)
+    .filter((k) => k < m && months[k]?.items?.length)
+    .sort();
+  return ids.length ? months[ids[ids.length - 1]].items : [];
+}
+
+/**
+ * Schema 8: mỗi lần ghi buổi (SessionLog) chốt đơn giá lúc ghi. Buổi cũ chưa có `rate` → điền bằng đơn giá
+ * khoản đó trong kế hoạch của tháng buổi đó (tiền hiển thị không đổi). Chạy mọi lần nạp/gộp đồng bộ (idempotent),
+ * nên buổi do máy còn bản cũ ghi ra cũng được chốt ngay khi tới máy này.
+ */
+export function fillSessionRates(s: AppState): AppState {
+  let changed = false;
+  const sessions = s.sessions.map((l) => {
+    if (okRate(l.rate)) return l;
+    const it = itemsAt(s.months, l.monthId).find((x) => x.id === l.itemId);
+    if (!it || !okRate(it.unitAmount)) return l;
+    changed = true;
+    return { ...l, rate: it.unitAmount };
+  });
+  return changed ? { ...s, sessions } : s;
+}
+
+const okRate = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
