@@ -7,7 +7,7 @@ import { effectiveItems, paidOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { earnedOf } from '../core/sessions';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { defaultEntryAmount, EntriesPanel, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
+import { defaultEntryAmount, EntrySheet, lastReceivedChoice, PendingPanel, pendingSummary, type EntrySheetState } from './IncomeRow';
 import { pendingEntryStats } from '../core/entries';
 import { Check, CountUp, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
 
@@ -252,12 +252,12 @@ export function TodayTab(p: Props) {
                       class="row"
                       aria-expanded={isOpen}
                       aria-controls={`today-ent-${it.id}`}
-                      aria-label={`${it.label}, ${entrySummary(s, it, m)}. ${isOpen ? 'Đóng' : 'Sửa, xoá'} các buổi`}
+                      aria-label={`${it.label}, ${pendingSummary(s, it, m)}. ${isOpen ? 'Đóng' : 'Sửa, xoá, nhận'} các buổi chưa nhận`}
                       onClick={() => setOpenEnt(isOpen ? null : it.id)}
                     >
                       <span class="grow">
                         <span class="t">{it.label}</span>
-                        <span class="s num">{entrySummary(s, it, m)}</span>
+                        <span class="s num">{pendingSummary(s, it, m)}</span>
                       </span>
                       <Money v={pend.pending} class="amt" />
                     </button>
@@ -270,7 +270,7 @@ export function TodayTab(p: Props) {
                       <IconPlus /> buổi
                     </button>
                   </div>
-                  {isOpen && <EntriesPanel s={s} it={it} month={m} t={t} id={`today-ent-${it.id}`} onSheet={setEntrySheet} />}
+                  {isOpen && <PendingPanel s={s} it={it} month={m} t={t} id={`today-ent-${it.id}`} onSheet={setEntrySheet} />}
                 </div>
               );
             })}

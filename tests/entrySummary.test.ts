@@ -19,3 +19,10 @@ describe('entrySummary: chỉ hiện buổi chưa nhận + đã nhận lũy kế
   it('đã nhận hết: về 0, chỉ còn lũy kế', () => expect(entrySummary(st([got(makeEntry('b', 'bao', M, '2026-12-03', 200 * K))]), bao, M)).toBe('Đã nhận 200k'));
   it('buổi tháng khác không tính', () => expect(entrySummary(st([makeEntry('a', 'bao', '2026-11', '2026-11-20', 449 * K)]), bao, M)).toBe('Chưa có buổi nào'));
 });
+
+import { pendingSummary } from '../src/ui/IncomeRow';
+describe('pendingSummary (Hôm nay): buổi đã nhận không hiện', () => {
+  it('chỉ chưa nhận', () =>
+    expect(pendingSummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toBe('1 buổi chưa nhận'));
+  it('đã nhận hết', () => expect(pendingSummary(st([got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toBe('Chưa có buổi chờ nhận'));
+});

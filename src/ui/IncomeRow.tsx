@@ -171,6 +171,58 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
   );
 }
 
+/** Chữ phụ ở Hôm nay: chỉ các buổi CHƯA nhận (buổi đã nhận chỉ còn ở Kế hoạch). */
+export function pendingSummary(s: AppState, it: PlanItem, month: MonthId): string {
+  const p = pendingEntryStats(s.entries, it.id, month);
+  return p.count ? `${p.count} buổi chưa nhận` : 'Chưa có buổi chờ nhận';
+}
+
+/**
+ * Danh sách buổi CHƯA nhận ở Hôm nay: sửa / xoá từng buổi, và MỘT nút "Đã nhận" nhận hết (tiền vào số dư).
+ * Nhận xong các buổi biến khỏi đây; lịch sử nằm ở Kế hoạch.
+ */
+export function PendingPanel({ s, it, month, t, id, onSheet }: { s: AppState; it: PlanItem; month: MonthId; t: ISODate; id: string; onSheet: (x: EntrySheetState) => void }) {
+  const list = entriesOfItem(s.entries, it.id, month).filter((e) => !e.received);
+  const total = list.reduce((a, e) => a + e.amount, 0);
+  return (
+    <div class="ent-panel" id={id} role="group" aria-label={`Các buổi chưa nhận của ${it.label}`}>
+      {list.length === 0 && <p class="ent-empty">Không còn buổi nào chờ nhận. Các buổi đã nhận xem ở Kế hoạch.</p>}
+      {list.map((e) => (
+        <div class="ent-row" key={e.id}>
+          <div class="ent-main">
+            <span class="ent-date">
+              {ddmm(e.date)} · {WEEKDAY_SHORT[weekday(e.date)]}
+            </span>
+            {entryRateText(e) && <span class="ent-note num">{entryRateText(e)}</span>}
+            {e.note && <span class="ent-note">{e.note}</span>}
+          </div>
+          <Money v={e.amount} class="ent-amt" />
+          <button type="button" class="row-del row-edit" aria-label={`Sửa buổi ${longDate(e.date)}${e.note ? ', ' + e.note : ''}`} onClick={() => onSheet({ mode: 'edit', entry: e, label: it.label })}>
+            <IconPencil />
+          </button>
+          <button type="button" class="row-del" aria-label={`Xoá buổi ${ddmm(e.date)}`} onClick={() => deleteItemEntry(e.id)}>
+            <IconTrash />
+          </button>
+        </div>
+      ))}
+      {list.length > 0 && (
+        <div class="ent-recv">
+          <button
+            type="button"
+            class="btn"
+            onClick={() => {
+              haptic();
+              receiveAllEntries(it.id, month, t);
+            }}
+          >
+            <Check on /> Đã nhận {fmtK(total)}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Khu danh sách buổi con + ô thêm nhanh (nằm dưới dòng khoản thu). */
 export function EntriesPanel({
   s,
