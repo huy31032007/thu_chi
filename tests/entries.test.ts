@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/app/storage', () => ({ loadRaw: async () => null, saveRaw: async () => undefined }));
 
 import { effectiveItems, monthOccurrences, summaryOf } from '../src/app/derive';
-import { emptyState, type AppState } from '../src/app/migrate';
+import { emptyState, migrate, type AppState } from '../src/app/migrate';
 import {
   addItemEntry,
   applyRemoteState,
@@ -434,5 +434,53 @@ describe('khoản dạy kèm chưa có buổi nào trong tháng', () => {
     expect([x.amount, x.entryCount, x.entryTotal]).toEqual([0, 0, 0]);
     const [y] = applyEntries([it0], [prev], '2026-11');
     expect([y.amount, y.entryCount]).toEqual([449_000, 1]);
+  });
+});
+
+describe('tiền tháng trước tích "đã nhận" ở tháng sau không thành buổi của tháng sau', () => {
+  // Tháng 12 từng mượn kế hoạch tháng 11 (số tiền 449k = tổng buổi tháng 11); tích "đã nhận" ở tháng 12 rồi + buổi 160k.
+  const N = '2026-11';
+  const tracked: PlanItem = { ...baoItem, unitAmount: 160 * K, amount: 449 * K, tracksEntries: true };
+  const carried = (): AppState => ({
+    ...seed(),
+    balance: 1_449 * K,
+    months: { [N]: { id: N, items: [tracked] } },
+    entries: [makeEntry('n1', 'bao', N, '2026-11-20', 449 * K)],
+    status: { [`${M}:bao:0`]: { state: 'done', amount: 449 * K, at: '2026-12-02' } },
+  });
+
+  it('+ buổi 160k: tháng 12 chỉ có 1 buổi 160k; 449k thành khoản thu thường, số dư giữ nguyên', () => {
+    applyRemoteState(carried());
+    expect(addItemEntry('bao', M, T, '160')).toEqual({ ok: true });
+    const s = getState();
+    expect(effectiveItems(s, M)[0]).toMatchObject({ amount: 160 * K, entryCount: 1, entryReceived: 0 });
+    expect(s.balance).toBe(1_449 * K);
+    expect(s.status).toEqual({});
+    expect(s.entries.map((e) => e.id).filter((id) => id.startsWith('ms:'))).toEqual([]);
+    expect(s.ledger.filter((l) => l.kind === 'income').map((l) => [l.id, l.amount, l.date])).toEqual([[`ms:${M}:bao:0`, 449 * K, '2026-12-02']]);
+  });
+
+  it('dữ liệu đã lỡ có buổi "Đã nhận cả tháng" thì được sửa khi nạp / đồng bộ, số dư không đổi', () => {
+    const msId = `ms:${M}:bao:0`;
+    const broken: AppState = {
+      ...carried(),
+      status: {},
+      entries: [makeEntry('n1', 'bao', N, '2026-11-20', 449 * K), { id: msId, itemId: 'bao', monthId: M, date: '2026-12-02', amount: 449 * K, note: 'Đã nhận cả tháng', received: true, receivedAt: '2026-12-02' }, makeEntry('d1', 'bao', M, T, 160 * K)],
+      ledger: [{ kind: 'income', id: entryLedgerId(msId), date: '2026-12-02', monthId: M, amount: 449 * K, label: 'Dạy bảo' }],
+    };
+    const fixed = migrate(structuredClone(broken));
+    expect(fixed.balance).toBe(1_449 * K);
+    expect(effectiveItems(fixed, M)[0]).toMatchObject({ amount: 160 * K, entryCount: 1 });
+    expect(fixed.ledger.map((l) => [l.id, l.kind === 'income' ? l.amount : 0])).toEqual([[msId, 449 * K]]);
+    expect(migrate(structuredClone(fixed))).toEqual(fixed);
+    const merged = mergeStates(broken, broken, broken);
+    expect(merged.balance).toBe(1_449 * K);
+    expect(merged.entries.map((e) => e.id)).toEqual(['n1', 'd1']);
+  });
+
+  it('khoản mới bắt đầu ghi buổi (tháng trước chưa có buổi) vẫn giữ cách cũ: dấu cả tháng thành một buổi đã nhận', () => {
+    applyRemoteState({ ...carried(), entries: [] });
+    addItemEntry('bao', M, T, '160');
+    expect(getState().entries.map((e) => e.id)).toContain(`ms:${M}:bao:0`);
   });
 });
