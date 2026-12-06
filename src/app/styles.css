@@ -1734,6 +1734,17 @@ body:has(.scrim) .toast {
   min-height: 52px;
   padding-left: 12px;
 }
+.ent-recv {
+  padding: 10px 16px 12px;
+  border-top: 0.5px solid var(--sep);
+}
+.ent-recv .btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
 .ent-row + .ent-row {
   border-top: 0.5px solid var(--sep);
 }
