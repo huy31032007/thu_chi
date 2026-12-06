@@ -150,6 +150,26 @@ export function deleteItemEntry(id: string): boolean {
   return true;
 }
 
+/**
+ * Nhận tiền cuối tháng: tích "đã nhận" mọi buổi CHƯA nhận của khoản trong tháng m trong một bước hoàn tác
+ * (mỗi buổi một bút toán `ent:<id>`, cộng vào số dư). Phần chưa nhận về 0. Không có buổi nào chờ → false.
+ */
+export function receiveAllEntries(itemId: string, m: MonthId, t: ISODate): boolean {
+  const pending = getState().entries.filter((e) => e.itemId === itemId && e.monthId === m && !e.received);
+  if (!pending.length) return false;
+  const ids = new Set(pending.map((e) => e.id));
+  commit(`Đã nhận ${labelOfEntry(getState(), pending[0])}: ${pending.length} dòng buổi.`, (st) => {
+    let next: AppState = { ...st, entries: st.entries.map((x) => (ids.has(x.id) && !x.received ? { ...x, received: true, receivedAt: t } : x)) };
+    for (const e of pending) {
+      const lid = entryLedgerId(e.id);
+      if (next.ledger.some((l) => l.id === lid)) continue;
+      next = addEntry(next, { kind: 'income', id: lid, date: t, monthId: monthOf(t), amount: e.amount, label: labelOfEntry(st, e) });
+    }
+    return next;
+  });
+  return true;
+}
+
 /** Tích / bỏ tích "đã nhận" của một buổi con: tích thì cộng tiền vào số dư (bút toán `ent:<id>`), bỏ tích thì trả lại. */
 export function toggleEntryReceived(id: string, t: ISODate): boolean {
   const cur = getState().entries.find((x) => x.id === id);

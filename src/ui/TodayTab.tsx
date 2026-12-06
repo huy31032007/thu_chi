@@ -7,7 +7,8 @@ import { effectiveItems, paidOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { earnedOf } from '../core/sessions';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { defaultEntryAmount, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
+import { defaultEntryAmount, EntriesPanel, EntrySheet, entrySummary, lastReceivedChoice, type EntrySheetState } from './IncomeRow';
+import { pendingEntryStats } from '../core/entries';
 import { Check, CountUp, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
 
 interface Props {
@@ -46,6 +47,7 @@ export function TodayTab(p: Props) {
   const m = t.slice(0, 7);
   const items = effectiveItems(s, m);
   const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
+  const [openEnt, setOpenEnt] = useState<string | null>(null);
 
   const header = (
     <div class="navbar">
@@ -238,25 +240,40 @@ export function TodayTab(p: Props) {
             <span>Buổi trong tháng</span>
           </h2>
           <div class="card">
-            {tracked.map((it) => (
-              <div class="row-wrap" key={it.id}>
-                <div class="row">
-                  <span class="grow">
-                    <span class="t">{it.label}</span>
-                    <span class="s num">{it.entryCount ? entrySummary(it) : 'Chưa có buổi nào'}</span>
-                  </span>
-                  <Money v={it.amount} class="amt" />
+            {tracked.map((it) => {
+              // Buổi nhận cuối tháng cộng dồn ở đây; tích "đã nhận" ở mục Thu thì về 0. Buổi nhận luôn đã vào số dư.
+              const pend = pendingEntryStats(s.entries, it.id, m);
+              const isOpen = openEnt === it.id;
+              return (
+                <div key={it.id}>
+                  <div class="row-wrap">
+                    <button
+                      type="button"
+                      class="row"
+                      aria-expanded={isOpen}
+                      aria-controls={`today-ent-${it.id}`}
+                      aria-label={`${it.label}, ${entrySummary(s, it, m)}. ${isOpen ? 'Đóng' : 'Sửa, xoá'} các buổi`}
+                      onClick={() => setOpenEnt(isOpen ? null : it.id)}
+                    >
+                      <span class="grow">
+                        <span class="t">{it.label}</span>
+                        <span class="s num">{entrySummary(s, it, m)}</span>
+                      </span>
+                      <Money v={pend.pending} class="amt" />
+                    </button>
+                    <button
+                      type="button"
+                      class="ent-plus"
+                      aria-label={`Thêm buổi ${it.label}`}
+                      onClick={() => setEntrySheet({ mode: 'add', item: it, month: m, amount: defaultEntryAmount(), received: lastReceivedChoice() })}
+                    >
+                      <IconPlus /> buổi
+                    </button>
+                  </div>
+                  {isOpen && <EntriesPanel s={s} it={it} month={m} t={t} id={`today-ent-${it.id}`} onSheet={setEntrySheet} />}
                 </div>
-                <button
-                  type="button"
-                  class="ent-plus"
-                  aria-label={`Thêm buổi ${it.label}`}
-                  onClick={() => setEntrySheet({ mode: 'add', item: it, month: m, amount: defaultEntryAmount(s, it, m), received: lastReceivedChoice() })}
-                >
-                  <IconPlus /> buổi
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
