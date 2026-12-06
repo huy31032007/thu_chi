@@ -8,7 +8,7 @@ import { DEFAULT_ALIASES, type Aliases } from '../core/parser/line';
 import { isEducationLabel } from '../core/classify';
 import { groupIdOf } from '../core/plan';
 import { fold } from '../core/money';
-import { foldMonthStatus } from '../core/entries';
+import { foldMonthStatus, unfoldCarriedMonthStatus } from '../core/entries';
 import { foldTuitionStatus } from '../core/sessions';
 import type { Budget } from '../core/budget';
 import { sanitizeSynced, type SyncedUsage } from './usage';
@@ -694,7 +694,8 @@ export function migrate(raw: unknown): AppState {
   delete (out.settings as unknown as Record<string, unknown>).bufferPct;
   delete (out.settings as unknown as Record<string, unknown>).bufferTarget;
   // Đi dạy cũ gắn buổi vào khoản thu cùng tên đã "nhận cả tháng" → dấu đó thành buổi đã nhận (số dư giữ nguyên).
-  return fillSessionRates(foldTuitionStatus(v < 6 ? foldMonthStatus(out) : out));
+  // Buổi "Đã nhận cả tháng" thật ra là tiền tháng trước → khoản thu thường (số dư giữ nguyên).
+  return fillSessionRates(foldTuitionStatus(unfoldCarriedMonthStatus(v < 6 ? foldMonthStatus(out) : out)));
 }
 
 /** Kế hoạch có hiệu lực của tháng m trong dữ liệu thô: của chính tháng đó, nếu trống thì tháng gần nhất trước đó. */

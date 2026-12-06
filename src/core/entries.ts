@@ -200,6 +200,38 @@ export function foldMonthStatus<S extends StatusFoldable>(s: S): S {
   return { ...s, status, entries: [...s.entries, ...addE], ledger: [...s.ledger, ...addL] };
 }
 
+/** Phần dữ liệu `unfoldCarriedMonthStatus` đọc/ghi. */
+export interface CarriedFoldable {
+  entries: ItemEntry[];
+  ledger: LedgerEntry[];
+}
+
+/**
+ * Buổi "Đã nhận cả tháng" (`ms:<tháng>:<khoản>:<k>`) của khoản ĐÃ ghi theo buổi từ tháng trước: dấu "đã nhận" đó được tích
+ * lúc tháng mới còn mượn số tiền của tháng trước (tiền dạy tháng trước), không phải buổi dạy của tháng này.
+ * → bỏ buổi đó, giữ tiền thành một khoản thu thường `ms:<occId>` (cùng ngày, cùng số tiền): số dư không đổi,
+ * buổi và tiền của tháng này chỉ còn các buổi thật. Khoản mới bắt đầu ghi buổi (tháng trước chưa có buổi) giữ nguyên.
+ * Idempotent; không có gì đổi thì trả lại đúng đối tượng đầu vào.
+ */
+export function unfoldCarriedMonthStatus<S extends CarriedFoldable>(s: S): S {
+  const carried = s.entries.filter(
+    (e) => e.id.startsWith('ms:') && e.received && s.entries.some((x) => x.itemId === e.itemId && x.monthId < e.monthId && !x.id.startsWith('ms:')),
+  );
+  if (!carried.length) return s;
+  const drop = new Set(carried.map((e) => e.id));
+  const dropLedger = new Set(carried.map((e) => entryLedgerId(e.id)));
+  const old = new Map(s.ledger.map((l) => [l.id, l]));
+  const add: ExtraIncome[] = [];
+  for (const e of carried) {
+    if (old.has(e.id)) continue;
+    const prev = old.get(entryLedgerId(e.id));
+    const date = prev?.date ?? (e.receivedAt && isValidISO(e.receivedAt) ? e.receivedAt : e.date);
+    const label = prev?.kind === 'income' ? prev.label : 'Khoản thu';
+    add.push({ kind: 'income', id: e.id, date, monthId: monthOf(date), amount: e.amount, label });
+  }
+  return { ...s, entries: s.entries.filter((e) => !drop.has(e.id)), ledger: [...s.ledger.filter((l) => !dropLedger.has(l.id)), ...add] };
+}
+
 /** Phần dữ liệu `repairEntries` đọc/ghi (AppState thoả cấu trúc này). */
 export interface EntriesRepairable {
   entries: ItemEntry[];

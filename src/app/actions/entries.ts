@@ -1,6 +1,6 @@
 import { isValidISO, monthOf, type ISODate, type MonthId } from '../../core/dates';
 import { newId } from '../../core/plan';
-import { entryAmount, entryLedgerId, foldMonthStatus, makeEntry, validateEntry } from '../../core/entries';
+import { entryAmount, entryLedgerId, foldMonthStatus, makeEntry, unfoldCarriedMonthStatus, validateEntry } from '../../core/entries';
 import { effectiveItems } from '../derive';
 import type { AppState } from '../migrate';
 import { addEntry, removeEntries, parseAmount, findItem, getState, commit } from '../store';
@@ -59,7 +59,8 @@ export function addItemEntry(
     const prefix = `${m}:${itemId}:`;
     const status = { ...withMoney.status };
     for (const [k, v] of Object.entries(status)) if (k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) && v?.state === 'done' && !v.amount) delete status[k];
-    return foldMonthStatus({ ...withMoney, status });
+    // Dấu cả tháng của khoản đã ghi buổi từ tháng trước là tiền tháng trước → khoản thu thường, không thành buổi tháng này.
+    return unfoldCarriedMonthStatus(foldMonthStatus({ ...withMoney, status }));
   });
   return { ok: true };
 }
