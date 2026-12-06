@@ -13,13 +13,14 @@ import {
   deleteItemEntry,
   getState,
   onCommit,
+  receiveAllEntries,
   toggleEntryReceived,
   toggleItemReceived,
   undo,
   updateItemEntry,
 } from '../src/app/state';
 import { mergeStates } from '../src/app/sync';
-import { applyEntries, entryAmount, entryLedgerId, entryStats, makeEntry, repairEntries, sortEntries, validateEntry } from '../src/core/entries';
+import { applyEntries, entryAmount, entryLedgerId, entryStats, makeEntry, pendingEntryStats, repairEntries, sortEntries, validateEntry } from '../src/core/entries';
 import { makePlanItem } from '../src/core/plan';
 import type { PlanItem } from '../src/core/types';
 
@@ -482,5 +483,31 @@ describe('tiền tháng trước tích "đã nhận" ở tháng sau không thàn
     applyRemoteState({ ...carried(), entries: [] });
     addItemEntry('bao', M, T, '160');
     expect(getState().entries.map((e) => e.id)).toContain(`ms:${M}:bao:0`);
+  });
+});
+
+describe('buổi nhận cuối tháng cộng dồn, tích đã nhận thì về 0; buổi nhận luôn cộng thẳng số dư', () => {
+  it('chưa nhận cộng dồn; receiveAllEntries nhận hết một lần (hoàn tác được), phần chưa nhận về 0, đã nhận lũy kế', () => {
+    addItemEntry('bao', M, T, '160');
+    addItemEntry('bao', M, T, '160');
+    addItemEntry('bao', M, T, '200', { received: true });
+    const s0 = getState();
+    expect(s0.balance).toBe(1_200 * K);
+    expect(pendingEntryStats(s0.entries, 'bao', M)).toEqual({ count: 2, total: 320 * K, received: 0, pending: 320 * K });
+    expect(effectiveItems(s0, M)[0]).toMatchObject({ entryReceived: 200 * K });
+    expect(receiveAllEntries('bao', M, T)).toBe(true);
+    const s1 = getState();
+    expect(s1.balance).toBe(1_520 * K);
+    expect(pendingEntryStats(s1.entries, 'bao', M).count).toBe(0);
+    expect(effectiveItems(s1, M)[0]).toMatchObject({ entryReceived: 520 * K });
+    expect(receiveAllEntries('bao', M, T)).toBe(false);
+    undo(lastToken);
+    expect(getState().balance).toBe(1_200 * K);
+    expect(pendingEntryStats(getState().entries, 'bao', M).count).toBe(2);
+  });
+
+  it('số buổi trong một dòng được đếm đủ', () => {
+    addItemEntry('bao', M, T, '320', { count: 2 });
+    expect(pendingEntryStats(getState().entries, 'bao', M)).toMatchObject({ count: 2, pending: 320 * K });
   });
 });

@@ -6,6 +6,6 @@ export type { CommitEvent } from './store';
 export { newId, onChange, applyRemoteState, getState, UNREADABLE_KEY, commit, undo, onCommit, loadFailure, initStore, useAppState, isLoaded, today, monthGroups, parseAmount, replaceState } from './store';
 export { addGroup, renameGroup, deleteGroup, addLine, addItem, importNote, updateItem, setQuantity, deleteItem, copyFromMonth } from './actions/plan';
 export { toggleOccurrence, receiveExtra, unreceiveExtra, toggleItemReceived, setReceivedAmount, toggleSplitRow, addQuickExpense, isEditableEntry, updateLedgerEntry, deleteEntry, reconcile, applyDeficitFix, clearOverride, monthClose, applyMonthClose, autoSettleDue } from './actions/ledger';
-export { addItemEntry, updateItemEntry, deleteItemEntry, toggleEntryReceived } from './actions/entries';
+export { addItemEntry, updateItemEntry, deleteItemEntry, toggleEntryReceived, receiveAllEntries } from './actions/entries';
 export { addSession, removeSession, payTuition, setPaymentNote, tuitionPayments } from './actions/sessions';
 export { updateSettings, setItemTags, setQuickTags, addTag, deleteTag, saveAnalysis, deleteAnalysis, setBudget, deleteBudget } from './actions/tags';

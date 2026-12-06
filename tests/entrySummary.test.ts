@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { entrySummary } from '../src/ui/IncomeRow';
+import { makeEntry } from '../src/core/entries';
+import { emptyState } from '../src/app/migrate';
+import { makePlanItem } from '../src/core/plan';
+
+const K = 1000;
+const M = '2026-12';
+const bao = { ...makePlanItem({ section: 'income', sourceText: 'Dạy bảo', label: 'Dạy bảo', unitAmount: 449 * K, quantity: 1, amount: 0 }, 'bao'), tracksEntries: true };
+const st = (entries: ReturnType<typeof makeEntry>[]) => ({ ...emptyState(), entries });
+const got = (e: ReturnType<typeof makeEntry>) => ({ ...e, received: true, receivedAt: '2026-12-05' });
+
+describe('entrySummary: chỉ hiện buổi chưa nhận + đã nhận lũy kế', () => {
+  it('chưa có buổi', () => expect(entrySummary(st([]), bao, M)).toBe('Chưa có buổi nào'));
+  it('chỉ chưa nhận: không có chữ "đã nhận"', () =>
+    expect(entrySummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), makeEntry('b', 'bao', M, '2026-12-03', 160 * K)]), bao, M)).toBe('2 buổi chưa nhận 320k'));
+  it('có cả hai', () =>
+    expect(entrySummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), got(makeEntry('b', 'bao', M, '2026-12-03', 200 * K))]), bao, M)).toBe('1 buổi chưa nhận 160k · đã nhận 200k'));
+  it('đã nhận hết: về 0, chỉ còn lũy kế', () => expect(entrySummary(st([got(makeEntry('b', 'bao', M, '2026-12-03', 200 * K))]), bao, M)).toBe('Đã nhận 200k'));
+  it('buổi tháng khác không tính', () => expect(entrySummary(st([makeEntry('a', 'bao', '2026-11', '2026-11-20', 449 * K)]), bao, M)).toBe('Chưa có buổi nào'));
+});

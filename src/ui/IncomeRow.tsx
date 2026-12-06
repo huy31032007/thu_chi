@@ -1,28 +1,25 @@
 import { useRef, useState } from 'preact/hooks';
 import { ddmm, isValidISO, longDate, monthOf, WEEKDAY_SHORT, weekday, type ISODate, type MonthId } from '../core/dates';
-import { entriesOfItem, entryAmount, MAX_ENTRY_AMOUNT, MAX_ENTRY_COUNT } from '../core/entries';
+import { entriesOfItem, entryAmount, entryStats, MAX_ENTRY_AMOUNT, MAX_ENTRY_COUNT, pendingEntryStats } from '../core/entries';
 import { fmtK } from '../core/money';
 import type { ItemEntry, PlanItem } from '../core/types';
-import { addItemEntry, deleteItemEntry, parseAmount, toggleEntryReceived, toggleItemReceived, updateItemEntry, type AppState } from '../app/state';
+import { addItemEntry, deleteItemEntry, parseAmount, receiveAllEntries, toggleEntryReceived, toggleItemReceived, updateItemEntry, type AppState } from '../app/state';
 import { Check, haptic, IconChevron, IconPencil, IconPlus, IconTrash, Money, NoteNum, Sheet, SheetTop, toInput } from './common';
 
-/** Chữ phụ của khoản thu có buổi con: "3 buổi · đã nhận 480k · chưa nhận 160k". */
-export function entrySummary(it: PlanItem): string {
-  const n = it.entryCount ?? 0;
-  if (n === 0) return 'Chưa có buổi nào';
-  const got = it.entryReceived ?? 0;
-  const left = (it.entryTotal ?? it.amount) - got;
-  // Bỏ vế bằng 0 cho gọn ("chưa nhận 0k" thừa trên màn hẹp).
-  if (left === 0 && got > 0) return `${n} buổi · đã nhận đủ ${fmtK(got)}`;
-  if (got === 0) return `${n} buổi · chưa nhận ${fmtK(left)}`;
-  return `${n} buổi · đã nhận ${fmtK(got)} · chưa nhận ${fmtK(left)}`;
+/**
+ * Chữ phụ của khoản thu có buổi con: buổi CHƯA nhận (nhận cuối tháng, cộng dồn tới khi tích "đã nhận") + tiền đã nhận lũy kế
+ * trong tháng, vd "2 buổi chưa nhận 320k · đã nhận 200k". Đã nhận hết → "Đã nhận 520k".
+ */
+export function entrySummary(s: AppState, it: PlanItem, month: MonthId): string {
+  const p = pendingEntryStats(s.entries, it.id, month);
+  const got = entryStats(entriesOfItem(s.entries, it.id, month)).received;
+  if (p.count === 0) return got > 0 ? `Đã nhận ${fmtK(got)}` : 'Chưa có buổi nào';
+  return `${p.count} buổi chưa nhận ${fmtK(p.pending)}` + (got > 0 ? ` · đã nhận ${fmtK(got)}` : '');
 }
 
-/** Số tiền điền sẵn cho buổi mới: đơn giá 1 buổi × số buổi; khoản chưa có đơn giá thì lấy buổi gần nhất. */
-export function defaultEntryAmount(s: AppState, it: PlanItem, month: MonthId, count = 1): string {
-  if (it.unitAmount > 0) return toInput(entryAmount(it.unitAmount, count));
-  const last = entriesOfItem(s.entries, it.id, month)[0];
-  return last ? toInput(last.amount) : '';
+/** Ô số tiền của buổi mới để trống: người dùng tự gõ số tiền nhận được. */
+export function defaultEntryAmount(): string {
+  return '';
 }
 
 /** Bước chỉnh số buổi (−/+, vùng chạm 44px). */
@@ -175,7 +172,7 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
 }
 
 /** Khu danh sách buổi con + ô thêm nhanh (nằm dưới dòng khoản thu). */
-function EntriesPanel({
+export function EntriesPanel({
   s,
   it,
   month,
@@ -191,7 +188,7 @@ function EntriesPanel({
   onSheet: (x: EntrySheetState) => void;
 }) {
   const list = entriesOfItem(s.entries, it.id, month);
-  const def = defaultEntryAmount(s, it, month);
+  const def = defaultEntryAmount();
   const [typed, setTyped] = useState<string | null>(null);
   const [received, setReceived] = useState(lastReceived);
   const [err, setErr] = useState<string | null>(null);
@@ -314,13 +311,24 @@ export function IncomeRow({
   const hasEntries = !!it.tracksEntries || (it.entryCount ?? 0) > 0;
   const done = !hasEntries && s.status[`${month}:${it.id}:0`]?.state === 'done';
   const panelId = `ent-${it.id}`;
+  const pending = hasEntries ? pendingEntryStats(s.entries, it.id, month) : null;
   const allGot = hasEntries && (it.entryReceived ?? 0) >= (it.entryTotal ?? 0) && (it.entryTotal ?? 0) > 0;
-  const subText = hasEntries ? entrySummary(it) : sub;
+  const subText = hasEntries ? entrySummary(s, it, month) : sub;
   return (
     <div class="income-item">
       <div class="row-wrap item-row">
         {hasEntries ? (
-          <button type="button" class="chk-btn" aria-expanded={open} aria-controls={panelId} aria-label={`${open ? 'Đóng' : 'Mở'} các buổi của ${it.label}`} onClick={() => onOpen(!open)}>
+          <button
+            type="button"
+            class="chk-btn"
+            aria-pressed={allGot}
+            aria-label={pending && pending.count > 0 ? `Đã nhận ${it.label}: ${pending.count} buổi, ${fmtK(pending.pending)}` : `Mở các buổi của ${it.label}`}
+            onClick={() => {
+              haptic();
+              // Nhận tiền cuối tháng: mọi buổi chưa nhận → đã nhận, phần chưa nhận về 0. Không còn buổi chờ thì mở danh sách.
+              if (!receiveAllEntries(it.id, month, t)) onOpen(!open);
+            }}
+          >
             <Check on={allGot} />
           </button>
         ) : (
@@ -337,7 +345,7 @@ export function IncomeRow({
             <Check on={done} />
           </button>
         )}
-        <button type="button" class="row" onClick={onEdit} aria-label={`${it.label}, ${fmtK(it.amount)}${hasEntries ? `, ${entrySummary(it)}` : done ? ', đã nhận' : ''}. Sửa`}>
+        <button type="button" class="row" onClick={onEdit} aria-label={`${it.label}, ${fmtK(it.amount)}${hasEntries ? `, ${entrySummary(s, it, month)}` : done ? ', đã nhận' : ''}. Sửa`}>
           <span class="grow">
             <span class="t">
               {it.label}

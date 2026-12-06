@@ -89,6 +89,10 @@ export function entryStats(xs: readonly ItemEntry[]): EntryStats {
   return { count: lessons, total, received, pending: total - received };
 }
 
+/** Các buổi CHƯA nhận tiền của một khoản trong tháng (buổi nhận cuối tháng cộng dồn tới khi tích "đã nhận"). */
+export const pendingEntryStats = (entries: readonly ItemEntry[], itemId: string, monthId: MonthId): EntryStats =>
+  entryStats(entries.filter((e) => e.itemId === itemId && e.monthId === monthId && !e.received));
+
 /**
  * Áp các buổi con vào kế hoạch của một tháng: khoản thu CÓ buổi con thì tiền = Σ buổi (thay cho số dự kiến);
  * khoản chưa có buổi nào giữ số dự kiến. Gắn `entryCount/entryTotal/entryReceived` để hiển thị.
