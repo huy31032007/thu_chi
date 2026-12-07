@@ -171,10 +171,23 @@ export function EntrySheet({ state, t, onClose }: { state: EntrySheetState; t: I
   );
 }
 
-/** Chữ phụ ở Hôm nay: chỉ các buổi CHƯA nhận (buổi đã nhận chỉ còn ở Kế hoạch). */
+/**
+ * Chữ phụ ở Hôm nay: số buổi CHƯA nhận (danh sách buổi đã nhận chỉ còn ở Kế hoạch), kèm tiền đã nhận trong tháng
+ * để buổi "nhận tiền luôn" không trông như chưa được ghi: "1 buổi chưa nhận · đã nhận 449k", "Đã nhận 200k tháng này".
+ */
 export function pendingSummary(s: AppState, it: PlanItem, month: MonthId): string {
   const p = pendingEntryStats(s.entries, it.id, month);
-  return p.count ? `${p.count} buổi chưa nhận` : 'Chưa có buổi chờ nhận';
+  const got = entryStats(entriesOfItem(s.entries, it.id, month)).received;
+  if (p.count === 0) return got > 0 ? `Đã nhận ${fmtK(got)} tháng này` : 'Chưa có buổi chờ nhận';
+  return `${p.count} buổi chưa nhận` + (got > 0 ? ` · đã nhận ${fmtK(got)}` : '');
+}
+
+/** Số bên phải ở Hôm nay: phần chưa nhận; không còn buổi chờ mà đã nhận trong tháng thì hiện số đã nhận (màu xanh). */
+export function todayEntryAmount(s: AppState, it: PlanItem, month: MonthId): { v: number; received: boolean } {
+  const p = pendingEntryStats(s.entries, it.id, month);
+  if (p.count > 0) return { v: p.pending, received: false };
+  const got = entryStats(entriesOfItem(s.entries, it.id, month)).received;
+  return got > 0 ? { v: got, received: true } : { v: 0, received: false };
 }
 
 /**

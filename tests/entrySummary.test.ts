@@ -22,7 +22,18 @@ describe('entrySummary: chỉ hiện buổi chưa nhận + đã nhận lũy kế
 
 import { pendingSummary } from '../src/ui/IncomeRow';
 describe('pendingSummary (Hôm nay): buổi đã nhận không hiện', () => {
-  it('chỉ chưa nhận', () =>
-    expect(pendingSummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toBe('1 buổi chưa nhận'));
-  it('đã nhận hết', () => expect(pendingSummary(st([got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toBe('Chưa có buổi chờ nhận'));
+  it('chỉ chưa nhận, chưa nhận đồng nào', () => expect(pendingSummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K)]), bao, M)).toBe('1 buổi chưa nhận'));
+  it('có cả hai: kèm số đã nhận', () =>
+    expect(pendingSummary(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toBe('1 buổi chưa nhận · đã nhận 449k'));
+  it('nhận tiền luôn: hiện đã nhận, không còn "chưa có buổi"', () =>
+    expect(pendingSummary(st([got(makeEntry('b', 'bao', M, '2026-12-07', 200 * K))]), bao, M)).toBe('Đã nhận 200k tháng này'));
+  it('chưa có buổi', () => expect(pendingSummary(st([]), bao, M)).toBe('Chưa có buổi chờ nhận'));
+});
+
+import { todayEntryAmount } from '../src/ui/IncomeRow';
+describe('todayEntryAmount (Hôm nay): số bên phải', () => {
+  it('còn buổi chờ: phần chưa nhận', () =>
+    expect(todayEntryAmount(st([makeEntry('a', 'bao', M, '2026-12-02', 160 * K), got(makeEntry('b', 'bao', M, '2026-12-03', 449 * K))]), bao, M)).toEqual({ v: 160 * K, received: false }));
+  it('nhận hết: số đã nhận, màu xanh', () => expect(todayEntryAmount(st([got(makeEntry('b', 'bao', M, '2026-12-07', 200 * K))]), bao, M)).toEqual({ v: 200 * K, received: true }));
+  it('chưa có gì: 0', () => expect(todayEntryAmount(st([]), bao, M)).toEqual({ v: 0, received: false }));
 });
