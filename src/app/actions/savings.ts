@@ -1,6 +1,6 @@
 import { isValidISO, monthOf, type ISODate } from '../../core/dates';
 import { newId } from '../../core/plan';
-import { savedOf, type SavingsGoal } from '../../core/savings';
+import { cleanItems, itemsTotal, savedOf, type SavingsGoal, type WishItem } from '../../core/savings';
 import type { SavingMove } from '../../core/types';
 import { addEntry, commit, getState, removeEntries } from '../store';
 
@@ -10,8 +10,17 @@ const cleanName = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, 60);
 
 export interface GoalInput {
   name: string;
+  /** Bỏ qua khi có `items`: mục tiêu = tổng giá các món. */
   target: number;
   deadline?: ISODate;
+  /** Món muốn mua (tên + giá). Rỗng/không có = nhập mục tiêu tay. */
+  items?: readonly WishItem[];
+}
+
+/** Chuẩn hoá: món sạch (tên gọn), và mục tiêu = tổng giá món nếu có món. */
+function normalize(i: GoalInput): GoalInput & { items: WishItem[] } {
+  const items = cleanItems(i.items ?? []).map((x) => ({ ...x, name: cleanName(x.name) }));
+  return { ...i, items, target: items.length ? itemsTotal(items) : i.target };
 }
 
 function check(i: GoalInput, today: ISODate): string | null {
@@ -22,11 +31,12 @@ function check(i: GoalInput, today: ISODate): string | null {
 }
 
 /** Tạo khoản tiết kiệm. `firstDeposit` > 0 → gửi luôn số đó (trừ vào số dư). Trả về lỗi hoặc null. */
-export function addSavingsGoal(i: GoalInput, today: ISODate, firstDeposit = 0): string | null {
+export function addSavingsGoal(input: GoalInput, today: ISODate, firstDeposit = 0): string | null {
+  const i = normalize(input);
   const err = check(i, today);
   if (err) return err;
   if (!Number.isSafeInteger(firstDeposit) || firstDeposit < 0) return 'Số tiền gửi trước không đúng';
-  const goal: SavingsGoal = { id: newId(), name: cleanName(i.name), target: i.target, createdAt: today, ...(i.deadline ? { deadline: i.deadline } : {}) };
+  const goal: SavingsGoal = { id: newId(), name: cleanName(i.name), target: i.target, createdAt: today, ...(i.deadline ? { deadline: i.deadline } : {}), ...(i.items.length ? { items: i.items } : {}) };
   commit(`Đã tạo khoản tiết kiệm ${goal.name}.`, (st) => {
     const next = { ...st, savings: [...st.savings, goal] };
     return firstDeposit > 0 ? addEntry(next, move(goal.id, firstDeposit, today)) : next;
@@ -35,14 +45,15 @@ export function addSavingsGoal(i: GoalInput, today: ISODate, firstDeposit = 0): 
 }
 
 /** Sửa tên / mục tiêu / hạn. Không đụng tiền đã gửi. */
-export function updateSavingsGoal(id: string, i: GoalInput, today: ISODate): string | null {
+export function updateSavingsGoal(id: string, input: GoalInput, today: ISODate): string | null {
+  const i = normalize(input);
   const cur = getState().savings.find((g) => g.id === id);
   if (!cur) return 'Khoản tiết kiệm không còn tồn tại';
   // Hạn cũ đã qua mà người dùng giữ nguyên thì vẫn cho lưu.
   const err = check({ ...i, deadline: i.deadline === cur.deadline ? undefined : i.deadline }, today);
   if (err) return err;
-  const { deadline: _d, ...rest } = cur;
-  const goal: SavingsGoal = { ...rest, name: cleanName(i.name), target: i.target, ...(i.deadline ? { deadline: i.deadline } : {}) };
+  const { deadline: _d, items: _it, ...rest } = cur;
+  const goal: SavingsGoal = { ...rest, name: cleanName(i.name), target: i.target, ...(i.deadline ? { deadline: i.deadline } : {}), ...(i.items.length ? { items: i.items } : {}) };
   commit('Đã lưu khoản tiết kiệm.', (st) => ({ ...st, savings: st.savings.map((g) => (g.id === id ? goal : g)) }));
   return null;
 }

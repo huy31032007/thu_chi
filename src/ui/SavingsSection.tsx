@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import { parseLimit } from '../core/budget';
 import { ddmm, type ISODate } from '../core/dates';
 import { fmtK, speakVnd } from '../core/money';
-import { savingsLines, type SavingsLine } from '../core/savings';
+import { itemsTotal, savingsLines, type SavingsLine, type WishItem } from '../core/savings';
+import { newId } from '../core/plan';
 import { addSavingsGoal, deleteSavingMove, deleteSavingsGoal, depositSaving, updateSavingsGoal, withdrawSaving, type AppState } from '../app/state';
 import { IconPencil, IconPlus, IconTrash, Segmented, Sheet, SheetTop } from './common';
 
@@ -60,6 +61,7 @@ export function SavingsSection({ s, t }: { s: AppState; t: ISODate }) {
             >
               <span class="budget-top savings-top">
                 <span class="budget-name">{l.goal.name}</span>
+                {l.goal.items && l.goal.items.length > 0 && <span class="tag">{l.goal.items.length} món</span>}
                 {l.goal.deadline && <span class="tag">hạn {monthYear(l.goal.deadline)}</span>}
               </span>
               <span class="budget-body">
@@ -119,6 +121,16 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
             <span style={{ width: `${Math.min(100, line.percent)}%` }} />
           </div>
           <p class={'budget-foot' + (line.done ? ' savings-done' : '')}>{footOf(line)}</p>
+          {goal.items && goal.items.length > 0 && (
+            <ul class="wish-list wish-view" aria-label="Món muốn mua">
+              {goal.items.map((x) => (
+                <li key={x.id}>
+                  <span class="grow">{x.name}</span>
+                  <span class="num">{fmtK(x.price)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <button type="button" class="pill savings-edit" onClick={onEdit}>
             <IconPencil /> Sửa khoản
           </button>
@@ -211,14 +223,32 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
   const [first, setFirst] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const target = parseLimit(text);
+  const [items, setItems] = useState<WishItem[]>(() => [...(g?.items ?? [])]);
+  const [itemName, setItemName] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const price = parseLimit(itemPrice);
+  const pendingItem = itemName.trim() && price !== null ? { id: newId(), name: itemName.trim(), price } : null;
+  const allItems = pendingItem ? [...items, pendingItem] : items;
+  const typed = parseLimit(text);
+  // Có món thì mục tiêu = tổng giá các món (kể cả món đang gõ dở chưa bấm +).
+  const target = allItems.length ? itemsTotal(allItems) : typed;
   const firstAmt = first.trim() ? parseLimit(first) : 0;
+
+  const addItem = () => {
+    if (!itemName.trim()) return setErr('Nhập tên món, vd Tai nghe');
+    if (price === null) return setErr('Nhập giá món lớn hơn 0, vd 1tr5 hoặc 1500');
+    setItems([...items, { id: newId(), name: itemName.trim(), price }]);
+    setItemName('');
+    setItemPrice('');
+    setErr(null);
+  };
 
   const save = (e: Event) => {
     e.preventDefault();
-    if (target === null) return setErr('Nhập số tiền mục tiêu lớn hơn 0, vd 20tr');
+    if ((itemName.trim() || itemPrice.trim()) && !pendingItem) return setErr('Món đang nhập chưa đủ tên và giá. Điền đủ hoặc xoá trống.');
+    if (target === null) return setErr('Nhập số tiền mục tiêu lớn hơn 0, vd 20tr, hoặc thêm món muốn mua');
     if (firstAmt === null) return setErr('Số tiền gửi trước chưa đúng');
-    const input = { name, target, deadline: deadline || undefined };
+    const input = { name, target, deadline: deadline || undefined, items: allItems };
     const r = g ? updateSavingsGoal(g.id, input, t) : addSavingsGoal(input, t, firstAmt);
     if (r) return setErr(r);
     onClose();
@@ -268,6 +298,69 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
         </div>
         <div>
           <h2 class="group-h" style={{ padding: '0 4px' }}>
+            Muốn mua (tuỳ chọn)
+          </h2>
+          {items.length > 0 && (
+            <ul class="card wish-list">
+              {items.map((x) => (
+                <li key={x.id}>
+                  <span class="grow">{x.name}</span>
+                  <span class="num">{fmtK(x.price)}</span>
+                  <button type="button" class="icon-btn" aria-label={`Xoá món ${x.name}`} onClick={() => setItems(items.filter((y) => y.id !== x.id))}>
+                    <IconTrash />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div class="wish-add">
+            <input
+              class="field"
+              placeholder="Món, vd Tai nghe"
+              aria-label="Tên món muốn mua"
+              autocomplete="off"
+              value={itemName}
+              onInput={(e) => {
+                setItemName(e.currentTarget.value);
+                setErr(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addItem();
+                }
+              }}
+            />
+            <input
+              class="field num"
+              inputMode="decimal"
+              placeholder="Giá, vd 1tr5"
+              aria-label="Giá món"
+              value={itemPrice}
+              onInput={(e) => {
+                setItemPrice(e.currentTarget.value);
+                setErr(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addItem();
+                }
+              }}
+            />
+            <button type="button" class="pill wish-add-btn" aria-label="Thêm món" onClick={addItem}>
+              <IconPlus />
+            </button>
+          </div>
+        </div>
+        {allItems.length > 0 ? (
+          <div class="card wish-total" aria-live="polite">
+            <span>Tổng cộng cần tiết kiệm</span>
+            <b class="num">{fmtK(target ?? 0)}</b>
+          </div>
+        ) : (
+        <div>
+          <h2 class="group-h" style={{ padding: '0 4px' }}>
             Số tiền mục tiêu
           </h2>
           <input
@@ -281,8 +374,9 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
               setErr(null);
             }}
           />
-          <p class="preview gold">{target !== null ? `= ${fmtK(target)}` : text.trim() ? 'Số tiền chưa đúng' : ''}</p>
+          <p class="preview gold">{typed !== null ? `= ${fmtK(typed)}` : text.trim() ? 'Số tiền chưa đúng' : ''}</p>
         </div>
+        )}
         <div class="card">
           <label class="form-row">
             <span>Hạn (tuỳ chọn)</span>
