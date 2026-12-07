@@ -7,8 +7,7 @@ import { effectiveItems, paidOf, todayView } from '../app/derive';
 import type { AppState } from '../app/state';
 import { earnedOf } from '../core/sessions';
 import { SessionControls, sessionSummary } from './SessionControls';
-import { defaultEntryAmount, EntrySheet, lastReceivedChoice, PendingPanel, pendingSummary, type EntrySheetState } from './IncomeRow';
-import { pendingEntryStats } from '../core/entries';
+import { defaultEntryAmount, EntrySheet, lastReceivedChoice, PendingPanel, pendingSummary, todayEntryAmount, type EntrySheetState } from './IncomeRow';
 import { Check, CountUp, IconCard, IconCalendarDot, IconClock, IconGear, IconPlus, Money } from './common';
 
 interface Props {
@@ -242,7 +241,7 @@ export function TodayTab(p: Props) {
           <div class="card">
             {tracked.map((it) => {
               // Buổi nhận cuối tháng cộng dồn ở đây; tích "đã nhận" ở mục Thu thì về 0. Buổi nhận luôn đã vào số dư.
-              const pend = pendingEntryStats(s.entries, it.id, m);
+              const shown = todayEntryAmount(s, it, m);
               const isOpen = openEnt === it.id;
               return (
                 <div key={it.id}>
@@ -259,7 +258,7 @@ export function TodayTab(p: Props) {
                         <span class="t">{it.label}</span>
                         <span class="s num">{pendingSummary(s, it, m)}</span>
                       </span>
-                      <Money v={pend.pending} class="amt" />
+                      <Money v={shown.v} sign={shown.received} class={'amt' + (shown.received ? ' green' : '')} />
                     </button>
                     <button
                       type="button"
