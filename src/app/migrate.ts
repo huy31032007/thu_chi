@@ -11,7 +11,7 @@ import { fold } from '../core/money';
 import { foldMonthStatus, unfoldCarriedMonthStatus } from '../core/entries';
 import { foldTuitionStatus } from '../core/sessions';
 import type { Budget } from '../core/budget';
-import type { SavingsGoal } from '../core/savings';
+import { cleanItems, type SavingsGoal } from '../core/savings';
 import { sanitizeSynced, type SyncedUsage } from './usage';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
@@ -689,7 +689,14 @@ export function migrate(raw: unknown): AppState {
     tags: objs<Tag>(r.tags).filter((t) => typeof t.id === 'string' && typeof t.name === 'string'),
     analyses: objs<MonthAnalysis>(r.analyses).filter((a) => typeof a.id === 'string' && typeof a.monthId === 'string' && typeof a.text === 'string'),
     budgets: objs<Budget>(r.budgets).filter((b) => typeof b.id === 'string' && typeof b.tagId === 'string' && typeof b.month === 'string' && Number.isSafeInteger(b.limit) && b.limit >= 0),
-    savings: objs<SavingsGoal>(r.savings).filter((g) => typeof g.id === 'string' && typeof g.name === 'string' && Number.isSafeInteger(g.target) && g.target > 0),
+    savings: objs<SavingsGoal>(r.savings)
+      .filter((g) => typeof g.id === 'string' && typeof g.name === 'string' && Number.isSafeInteger(g.target) && g.target > 0)
+      .map((g) => {
+        if (g.items === undefined) return g;
+        const items = cleanItems(g.items);
+        const { items: _i, ...rest } = g;
+        return items.length ? { ...rest, items } : rest;
+      }),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

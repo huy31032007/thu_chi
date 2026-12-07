@@ -145,3 +145,36 @@ describe('schema 9 + đồng bộ', () => {
     expect(m.balance).toBe(4_000_000);
   });
 });
+
+describe('món muốn mua', () => {
+  const items = [
+    { id: 'a', name: ' Tai  nghe ', price: 1_500_000 },
+    { id: 'b', name: 'Ốp lưng', price: 200_000 },
+  ];
+
+  it('có món: mục tiêu = tổng giá các món (bỏ qua số gõ tay); tên món được làm gọn', () => {
+    expect(addSavingsGoal({ name: 'Quà', target: 1, items }, T)).toBeNull();
+    const g = getState().savings[0];
+    expect(g.target).toBe(1_700_000);
+    expect(g.items?.map((x) => x.name)).toEqual(['Tai nghe', 'Ốp lưng']);
+  });
+
+  it('sửa: thêm/xoá món cập nhật mục tiêu; xoá hết món thì dùng số gõ tay', () => {
+    addSavingsGoal({ name: 'Quà', target: 0, items }, T);
+    const id = goalId();
+    expect(updateSavingsGoal(id, { name: 'Quà', target: 0, items: [items[1], { id: 'c', name: 'Sạc', price: 300_000 }] }, T)).toBeNull();
+    expect(getState().savings[0].target).toBe(500_000);
+    expect(updateSavingsGoal(id, { name: 'Quà', target: 900_000, items: [] }, T)).toBeNull();
+    expect(getState().savings[0]).toMatchObject({ target: 900_000 });
+    expect(getState().savings[0].items).toBeUndefined();
+  });
+
+  it('không món, không mục tiêu → báo lỗi; món hỏng bị bỏ khi nạp', () => {
+    expect(addSavingsGoal({ name: 'Quà', target: 0, items: [] }, T)).toMatch(/mục tiêu/);
+    const s = migrate({
+      schemaVersion: 9,
+      savings: [{ id: 'g', name: 'Quà', target: 100, createdAt: T, items: [{ id: 'x', name: 'A', price: 100 }, { id: 'y', name: '', price: 5 }, { id: 'z', name: 'B', price: -1 }] }],
+    });
+    expect(s.savings[0].items).toEqual([{ id: 'x', name: 'A', price: 100 }]);
+  });
+});

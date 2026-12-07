@@ -6,6 +6,14 @@
 import type { ISODate, MonthId } from './dates';
 import type { LedgerEntry, SavingMove } from './types';
 
+/** Một món muốn mua trong khoản tiết kiệm. */
+export interface WishItem {
+  readonly id: string;
+  readonly name: string;
+  /** Đồng, số nguyên > 0. */
+  readonly price: number;
+}
+
 export interface SavingsGoal {
   readonly id: string;
   readonly name: string;
@@ -14,6 +22,21 @@ export interface SavingsGoal {
   /** Hạn muốn đủ tiền (tuỳ chọn). */
   readonly deadline?: ISODate;
   readonly createdAt: ISODate;
+  /**
+   * Các món muốn mua (tuỳ chọn). Có món thì `target` = tổng giá các món (app tính và lưu sẵn vào `target`,
+   * nên bản app chưa biết danh sách món vẫn hiện đúng mục tiêu).
+   */
+  readonly items?: readonly WishItem[];
+}
+
+export const itemsTotal = (items: readonly WishItem[]): number => items.reduce((a, x) => a + x.price, 0);
+
+/** Bỏ món hỏng (tên trống, giá không phải số nguyên dương). */
+export function cleanItems(raw: unknown): WishItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (x): x is WishItem => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string' && !!x.name.trim() && Number.isSafeInteger(x.price) && x.price > 0,
+  );
 }
 
 export interface SavingsLine {
