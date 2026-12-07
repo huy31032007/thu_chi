@@ -7,13 +7,13 @@ import { monthExpenseTxns } from './derive';
 import type { AppState } from './migrate';
 import { activeDays, combinedUsage, deviceCount, eventName, usageTotals } from './usage';
 
-/** Thu / chi tiêu dùng thực tế của một tháng, từ sổ thu chi (bỏ chuyển chứng khoán, gửi/rút tiết kiệm và điều chỉnh đối soát). */
+/** Thu / chi tiêu dùng thực tế của một tháng, từ sổ thu chi (bỏ chuyển chứng khoán và điều chỉnh đối soát). */
 export function monthFlow(s: AppState, m: MonthId): MonthFlow {
   const rows = buildJournal({ month: m, ledger: s.ledger, status: s.status, months: s.months });
   let income = 0;
   let spend = 0;
   for (const r of rows) {
-    if (r.kind === 'adjust' || r.kind === 'saving') continue;
+    if (r.kind === 'adjust') continue;
     income += r.thu;
     if (r.kind !== 'transfer') spend += r.chi;
   }

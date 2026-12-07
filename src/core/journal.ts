@@ -16,7 +16,7 @@ export interface JournalRow {
   /** Ghi chú ngắn về nguồn: "kế hoạch", "chi nhanh", "chứng khoán"... */
   note?: string;
   /** Loại dòng: để tổng kết bỏ chuyển chứng khoán và điều chỉnh đối soát khỏi thu/chi tiêu dùng. */
-  kind?: 'expense' | 'income' | 'transfer' | 'adjust' | 'plan' | 'saving';
+  kind?: 'expense' | 'income' | 'transfer' | 'adjust' | 'plan';
 }
 
 export interface JournalInput {
@@ -24,8 +24,6 @@ export interface JournalInput {
   ledger: readonly LedgerEntry[];
   status: StatusMap;
   months: Record<string, { items: readonly Pick<PlanItem, 'id' | 'label' | 'section'>[] }>;
-  /** Tên khoản tiết kiệm theo id (để ghi "Gửi tiết kiệm: Xe máy"). */
-  savingsNames?: Readonly<Record<string, string>>;
 }
 
 /** Mọi lần tiền thật vào/ra trong tháng, theo ngày tăng dần (cùng ngày giữ thứ tự ghi). */
@@ -44,12 +42,8 @@ export function buildJournal(i: JournalInput): JournalRow[] {
       case 'transfer':
         rows.push({ id: e.id, date: e.date, label: 'Chuyển chứng khoán', thu: 0, chi: e.amount, note: e.note, kind: 'transfer' });
         break;
-      case 'saving': {
-        const name = i.savingsNames?.[e.goalId];
-        if (e.amount > 0) rows.push({ id: e.id, date: e.date, label: name ? `Gửi tiết kiệm: ${name}` : 'Gửi tiết kiệm', thu: 0, chi: e.amount, note: e.note, kind: 'saving' });
-        else if (e.amount < 0) rows.push({ id: e.id, date: e.date, label: name ? `Rút tiết kiệm: ${name}` : 'Rút tiết kiệm', thu: -e.amount, chi: 0, note: e.note, kind: 'saving' });
+      case 'saving': // chỉ đánh dấu để dành, không phải tiền vào/ra ví
         break;
-      }
       case 'adjust':
         if (e.delta > 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: e.delta, chi: 0, kind: 'adjust' });
         else if (e.delta < 0) rows.push({ id: e.id, date: e.date, label: 'Điều chỉnh đối soát', thu: 0, chi: -e.delta, kind: 'adjust' });
