@@ -50,7 +50,7 @@ export function SavingsSection({ s, t }: { s: AppState; t: ISODate }) {
 
       {lines.length === 0 ? (
         <div class="card budget-empty">
-          <p>Chưa có khoản tiết kiệm nào. Tạo một khoản (vd Mua xe 20tr) rồi gửi dần vào; tiền gửi được trừ khỏi số dư để không lỡ tiêu mất.</p>
+          <p>Chưa có khoản tiết kiệm nào. Tạo một khoản (vd Mua xe 20tr) rồi gửi dần vào. Tiền gửi vẫn nằm trong số dư, chỉ được đánh dấu để dành; khi tích đã mua một món thì số dư mới bị trừ.</p>
         </div>
       ) : (
         <div class="budget-grid">
@@ -95,7 +95,9 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
   const [note, setNote] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const amount = parseLimit(text);
-  const after = amount === null ? null : s.balance + (dir === 'in' ? -amount : amount);
+  // Số dư không đổi khi gửi/rút; chỉ phần "chưa để dành" (số dư − tổng mọi khoản tiết kiệm) thay đổi.
+  const totalSaved = s.ledger.reduce((a, e) => a + (e.kind === 'saving' ? e.amount : 0), 0);
+  const after = amount === null ? null : s.balance - totalSaved + (dir === 'in' ? -amount : amount);
   const { goal } = line;
   const [confirm, setConfirm] = useState<{ item: WishItem; buy: boolean } | null>(null);
   const lockedMoves = purchaseMoveIds(s.savings);
@@ -113,14 +115,15 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
         </div>
         {buy ? (
           <p>
+            {`Ghi một khoản chi ${fmtK(item.price)}: số dư ${fmtK(s.balance)} → ${fmtK(s.balance - item.price)}. `}
             {split.fromWallet === 0
-              ? `Trừ ${fmtK(item.price)} khỏi khoản ${goal.name} (còn lại ${fmtK(line.saved - item.price)}) và ghi một khoản chi ${fmtK(item.price)}.`
+              ? `Khoản ${goal.name} giảm ${fmtK(item.price)} (còn ${fmtK(line.saved - item.price)}).`
               : split.fromGoal > 0
-                ? `Khoản ${goal.name} chỉ còn ${fmtK(split.fromGoal)}: trừ hết số đó, phần thiếu ${fmtK(split.fromWallet)} trừ vào số dư ví (còn ${fmtK(s.balance - split.fromWallet)}). Ghi một khoản chi ${fmtK(item.price)}.`
-                : `Khoản ${goal.name} chưa có tiền: cả ${fmtK(item.price)} trừ vào số dư ví (còn ${fmtK(s.balance - item.price)}). Ghi một khoản chi ${fmtK(item.price)}.`}
+                ? `Khoản ${goal.name} chỉ có ${fmtK(split.fromGoal)} nên dùng hết; phần thiếu ${fmtK(split.fromWallet)} là tiền chưa để dành.`
+                : `Khoản ${goal.name} chưa có tiền để dành; cả ${fmtK(item.price)} là tiền chưa để dành.`}
           </p>
         ) : (
-          <p>Hoàn lại tiền như trước khi mua: xoá lần rút khỏi khoản và khoản chi {fmtK(item.price)} đã ghi lúc mua.</p>
+          <p>Hoàn lại như trước khi mua: xoá khoản chi {fmtK(item.price)} (số dư cộng lại) và trả tiền về khoản.</p>
         )}
         <button
           class={'btn' + (buy ? '' : ' danger')}
@@ -233,10 +236,10 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
           </div>
           <input class="field" placeholder="Ghi chú (tuỳ chọn)" aria-label="Ghi chú" autocomplete="off" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
           <p class={'preview' + (err ? ' err' : after !== null && after < 0 ? ' err' : ' gold')} aria-live="polite">
-            {err ?? (after === null ? (text.trim() ? 'Số tiền chưa đúng' : '') : `Số dư ví sau khi ${dir === 'in' ? 'gửi' : 'rút'}: ${fmtK(after)}${after < 0 ? ' (âm)' : ''}`)}
+            {err ?? (after === null ? (text.trim() ? 'Số tiền chưa đúng' : '') : `Số dư không đổi (${fmtK(s.balance)}); phần chưa để dành còn ${fmtK(after)}${after < 0 ? ' (để dành nhiều hơn số dư)' : ''}`)}
           </p>
           <button class="btn" type="submit" disabled={amount === null || (dir === 'out' && line.saved <= 0)}>
-            {dir === 'in' ? 'Gửi vào khoản' : 'Rút về số dư'}
+            {dir === 'in' ? 'Gửi vào khoản' : 'Rút ra khỏi khoản'}
           </button>
         </form>
 
@@ -316,7 +319,7 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
     return (
       <Sheet onClose={() => setConfirmDel(false)} labelledBy="gdel-h">
         <SheetTop id="gdel-h" title={`Xoá khoản "${g.name}"?`} onClose={() => setConfirmDel(false)} />
-        <p>{line && line.saved > 0 ? `${fmtK(line.saved)} đang để dành sẽ được rút hết về số dư. ` : ''}Lịch sử gửi/rút vẫn nằm trong sổ. Có thể hoàn tác trong 5 giây.</p>
+        <p>{line && line.saved > 0 ? `${fmtK(line.saved)} đang để dành sẽ thôi được đánh dấu (số dư không đổi). ` : ''}Lịch sử gửi/rút vẫn nằm trong sổ. Có thể hoàn tác trong 5 giây.</p>
         <button
           class="btn danger"
           onClick={() => {
@@ -451,7 +454,7 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
               Gửi trước (tuỳ chọn)
             </h2>
             <input class="field num" inputMode="decimal" placeholder="vd 500k" aria-label="Số tiền gửi trước" value={first} onInput={(e) => { setFirst(e.currentTarget.value); setErr(null); }} />
-            <p class="hint">Số này được trừ khỏi số dư ví ({fmtK(s.balance)}) ngay khi tạo.</p>
+            <p class="hint">Tiền gửi vẫn nằm trong số dư ({fmtK(s.balance)}), chỉ được đánh dấu để dành cho khoản này.</p>
           </div>
         )}
         <p class="preview err" aria-live="polite">{err ?? ''}</p>

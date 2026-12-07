@@ -194,7 +194,8 @@ export interface TransferOut {
 
 /**
  * Gửi tiền vào (amount > 0) hoặc rút ra (amount < 0) một khoản tiết kiệm (từ schema 9).
- * Gửi vào làm số dư ví chi tiêu giảm đúng số đó; rút ra cộng lại. Không tính là thu hay chi.
+ * Từ schema 10: KHÔNG đổi số dư (tiền chỉ được đánh dấu để dành, vẫn nằm trong số dư). Không tính là thu hay chi.
+ * Tiêu thật (tích "đã mua" món) ghi một khoản chi riêng, khoản chi đó mới trừ số dư.
  */
 export interface SavingMove {
   readonly kind: 'saving';

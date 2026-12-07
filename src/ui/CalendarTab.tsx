@@ -91,7 +91,7 @@ export function CalendarTab({ s, t, selected, onSelect, onToggle, onEditItem, on
   const days = forecastDays(s, t, mode, horizon);
   const byDate = new Map(days.map((d) => [d.date, d]));
   const monthOcc = monthOccurrences(s, month);
-  const journal = buildJournal({ month, ledger: s.ledger, status: s.status, months: s.months, savingsNames: Object.fromEntries(s.savings.map((g) => [g.id, g.name])) });
+  const journal = buildJournal({ month, ledger: s.ledger, status: s.status, months: s.months });
   const jTotals = journalTotals(journal);
   const totalsByDay = dailyTotals(journal);
 

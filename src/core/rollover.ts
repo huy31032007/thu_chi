@@ -24,8 +24,6 @@ export interface MonthClose {
   actualFixed: number;
   quickSpent: number;
   transferred: { stocks: number };
-  /** Gửi tiết kiệm trừ rút ra trong tháng (đồng, có thể âm). */
-  savedNet: number;
   adjustments: number;
   /** Thu thực tế − chi thực tế − đã chuyển + điều chỉnh. */
   actualNet: number;
@@ -57,16 +55,14 @@ export function closeMonth(inp: MonthCloseInput): MonthClose {
   let quickSpent = 0;
   let adjustments = 0;
   const transferred = { stocks: 0 };
-  let savedNet = 0;
   for (const e of inp.ledger) {
     if (e.monthId !== m) continue;
     if (e.kind === 'expense') quickSpent += e.amount;
     else if (e.kind === 'income') actualIncome += e.amount;
     else if (e.kind === 'adjust') adjustments += e.delta;
     else if (e.kind === 'transfer') transferred.stocks += e.amount;
-    else if (e.kind === 'saving') savedNet += e.amount;
   }
-  const actualNet = actualIncome - actualFixed - quickSpent - transferred.stocks - savedNet + adjustments;
+  const actualNet = actualIncome - actualFixed - quickSpent - transferred.stocks + adjustments;
   const leftover = Math.max(0, Math.min(actualNet, inp.maxTransferable));
   return {
     monthId: m,
@@ -76,7 +72,6 @@ export function closeMonth(inp: MonthCloseInput): MonthClose {
     actualFixed,
     quickSpent,
     transferred,
-    savedNet,
     adjustments,
     actualNet,
     leftover,

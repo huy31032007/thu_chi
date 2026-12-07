@@ -15,7 +15,7 @@ import { cleanItems, type SavingsGoal } from '../core/savings';
 import { sanitizeSynced, type SyncedUsage } from './usage';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export interface MonthData {
   id: MonthId;
@@ -701,6 +701,8 @@ export function migrate(raw: unknown): AppState {
     settings: { ...base.settings, ...settings },
   };
   for (const k of ['students', 'teachSessions', 'teachPayments', 'bufferSaved']) delete (out as unknown as Record<string, unknown>)[k];
+  // Schema 10: gửi tiết kiệm không còn trừ số dư → cộng lại vào số dư phần đã gửi ròng (gửi − rút) mà bản 9 đã trừ.
+  if (v < 10) out.balance += out.ledger.reduce((a, e) => a + (e.kind === 'saving' ? e.amount : 0), 0);
   const usage = sanitizeSynced(r.usage);
   if (Object.keys(usage).length) out.usage = usage;
   else delete out.usage;

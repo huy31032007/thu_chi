@@ -31,7 +31,7 @@ function check(i: GoalInput, today: ISODate): string | null {
   return null;
 }
 
-/** Tạo khoản tiết kiệm. `firstDeposit` > 0 → gửi luôn số đó (trừ vào số dư). Trả về lỗi hoặc null. */
+/** Tạo khoản tiết kiệm. `firstDeposit` > 0 → gửi luôn số đó (số dư không đổi). Trả về lỗi hoặc null. */
 export function addSavingsGoal(input: GoalInput, today: ISODate, firstDeposit = 0): string | null {
   const i = normalize(input);
   const err = check(i, today);
@@ -64,7 +64,7 @@ function move(goalId: string, amount: number, date: ISODate, note?: string): Sav
   return { kind: 'saving', id: newId(), date, monthId: monthOf(date), goalId, amount, ...(n ? { note: n } : {}) };
 }
 
-/** Gửi thêm vào khoản tiết kiệm: số dư ví chi tiêu giảm `amount`. */
+/** Gửi thêm vào khoản tiết kiệm: chỉ đánh dấu để dành, số dư không đổi. */
 export function depositSaving(goalId: string, amount: number, date: ISODate, note?: string): string | null {
   const goal = getState().savings.find((g) => g.id === goalId);
   if (!goal) return 'Khoản tiết kiệm không còn tồn tại';
@@ -74,7 +74,7 @@ export function depositSaving(goalId: string, amount: number, date: ISODate, not
   return null;
 }
 
-/** Rút ra khỏi khoản tiết kiệm (không quá số đã để dành): số dư ví chi tiêu tăng `amount`. */
+/** Rút ra khỏi khoản tiết kiệm (không quá số đã để dành): bỏ đánh dấu để dành, số dư không đổi. */
 export function withdrawSaving(goalId: string, amount: number, date: ISODate, note?: string): string | null {
   const s = getState();
   const goal = s.savings.find((g) => g.id === goalId);
@@ -86,7 +86,7 @@ export function withdrawSaving(goalId: string, amount: number, date: ISODate, no
   return null;
 }
 
-/** Xoá một lần gửi/rút ghi nhầm (số dư trả lại như trước lần đó). */
+/** Xoá một lần gửi/rút ghi nhầm (chỉ đổi số đã để dành). */
 export function deleteSavingMove(id: string) {
   const e = getState().ledger.find((x) => x.id === id);
   if (!e || e.kind !== 'saving') return;
@@ -96,8 +96,8 @@ export function deleteSavingMove(id: string) {
 }
 
 /**
- * Xoá khoản tiết kiệm. Tiền còn trong khoản được rút hết về số dư (ghi thành một lần rút, ngày `today`),
- * lịch sử gửi/rút giữ nguyên nên số dư và sổ các tháng trước không đổi.
+ * Xoá khoản tiết kiệm. Tiền còn trong khoản được ghi một lần rút hết (ngày `today`) để lịch sử khớp;
+ * số dư không đổi.
  */
 export function deleteSavingsGoal(id: string, today: ISODate) {
   const s = getState();
@@ -112,7 +112,7 @@ export function deleteSavingsGoal(id: string, today: ISODate) {
 
 /**
  * Tích "đã mua" một món: rút phần có trong khoản (lần rút ghi "mua <món>") và ghi một khoản chi đủ giá món.
- * Khoản không đủ tiền thì phần thiếu trừ vào số dư ví.
+ * Khoản chi trừ số dư đủ giá món; khoản không đủ tiền thì phần thiếu là tiền chưa để dành.
  */
 export function buyWishItem(goalId: string, itemId: string, date: ISODate): string | null {
   const s = getState();
