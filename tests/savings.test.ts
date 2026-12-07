@@ -1,0 +1,147 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/app/storage', () => ({ loadRaw: async () => null, saveRaw: async () => undefined }));
+
+import { monthFlow } from '../src/app/health';
+import { emptyState, migrate, SCHEMA_VERSION } from '../src/app/migrate';
+import { addSavingsGoal, applyRemoteState, deleteSavingMove, deleteSavingsGoal, depositSaving, getState, undo, onCommit, updateSavingsGoal, withdrawSaving } from '../src/app/state';
+import { mergeStates } from '../src/app/sync';
+import { buildJournal } from '../src/core/journal';
+import { monthsBetween, savedOf, savingsFlowOf, savingsLines } from '../src/core/savings';
+
+const T = '2026-12-07';
+let lastToken = 0;
+onCommit((e) => (lastToken = e.token));
+
+beforeEach(() => applyRemoteState({ ...emptyState(), balance: 5_000_000, balanceSetAt: '2026-12-01' }));
+
+const goalId = () => getState().savings[0].id;
+
+describe('khoản tiết kiệm: tạo, gửi, rút', () => {
+  it('tạo khoản kèm gửi trước: số dư giảm, đã để dành = số gửi', () => {
+    expect(addSavingsGoal({ name: '  Mua  xe ', target: 20_000_000, deadline: '2027-05-31' }, T, 1_000_000)).toBeNull();
+    const s = getState();
+    expect(s.savings).toHaveLength(1);
+    expect(s.savings[0]).toMatchObject({ name: 'Mua xe', target: 20_000_000, deadline: '2027-05-31', createdAt: T });
+    expect(s.balance).toBe(4_000_000);
+    expect(savedOf(s.ledger, goalId())).toBe(1_000_000);
+  });
+
+  it('gửi thêm rồi rút: số dư đi đúng chiều; không rút quá số đã để dành', () => {
+    addSavingsGoal({ name: 'Quỹ', target: 3_000_000 }, T);
+    expect(depositSaving(goalId(), 2_000_000, T)).toBeNull();
+    expect(getState().balance).toBe(3_000_000);
+    expect(withdrawSaving(goalId(), 2_500_000, T)).toMatch(/lớn hơn/);
+    expect(withdrawSaving(goalId(), 500_000, T, 'sửa xe')).toBeNull();
+    const s = getState();
+    expect(s.balance).toBe(3_500_000);
+    expect(savedOf(s.ledger, goalId())).toBe(1_500_000);
+    expect(s.ledger.at(-1)).toMatchObject({ kind: 'saving', amount: -500_000, note: 'sửa xe' });
+  });
+
+  it('từ chối dữ liệu sai: tên trống, mục tiêu 0, hạn đã qua, số tiền âm', () => {
+    expect(addSavingsGoal({ name: ' ', target: 1000 }, T)).toMatch(/tên/);
+    expect(addSavingsGoal({ name: 'A', target: 0 }, T)).toMatch(/mục tiêu/);
+    expect(addSavingsGoal({ name: 'A', target: 1000, deadline: '2026-11-30' }, T)).toMatch(/Hạn/);
+    addSavingsGoal({ name: 'A', target: 1000 }, T);
+    expect(depositSaving(goalId(), -5, T)).toMatch(/lớn hơn 0/);
+    expect(getState().balance).toBe(5_000_000);
+  });
+
+  it('xoá một lần gửi trả lại số dư; hoàn tác được', () => {
+    addSavingsGoal({ name: 'A', target: 1_000_000 }, T);
+    depositSaving(goalId(), 300_000, T);
+    const id = getState().ledger.at(-1)!.id;
+    deleteSavingMove(id);
+    expect(getState().balance).toBe(5_000_000);
+    expect(undo(lastToken)).toBe(true);
+    expect(getState().balance).toBe(4_700_000);
+  });
+
+  it('xoá khoản: tiền còn lại rút hết về số dư, lịch sử giữ nguyên', () => {
+    addSavingsGoal({ name: 'A', target: 1_000_000 }, T, 400_000);
+    const id = goalId();
+    deleteSavingsGoal(id, T);
+    const s = getState();
+    expect(s.savings).toHaveLength(0);
+    expect(s.balance).toBe(5_000_000);
+    expect(s.ledger.filter((e) => e.kind === 'saving').map((e) => e.amount)).toEqual([400_000, -400_000]);
+  });
+
+  it('sửa khoản giữ tiền đã gửi; hạn cũ đã qua vẫn lưu được nếu không đổi', () => {
+    applyRemoteState({
+      ...emptyState(),
+      savings: [{ id: 'g', name: 'Cũ', target: 1_000_000, deadline: '2026-10-31', createdAt: '2026-09-01' }],
+    });
+    expect(updateSavingsGoal('g', { name: 'Mới', target: 2_000_000, deadline: '2026-10-31' }, T)).toBeNull();
+    expect(getState().savings[0]).toMatchObject({ name: 'Mới', target: 2_000_000, deadline: '2026-10-31', createdAt: '2026-09-01' });
+    expect(updateSavingsGoal('g', { name: 'Mới', target: 2_000_000 }, T)).toBeNull();
+    expect(getState().savings[0].deadline).toBeUndefined();
+  });
+});
+
+describe('tính tiến độ', () => {
+  it('phần trăm, còn thiếu, mỗi tháng cần gửi để kịp hạn', () => {
+    const goal = { id: 'g', name: 'Xe', target: 12_000_000, deadline: '2027-05-15', createdAt: T };
+    const ledger = [{ kind: 'saving' as const, id: 'm1', date: T, monthId: '2026-12', goalId: 'g', amount: 3_000_000 }];
+    const [l] = savingsLines([goal], ledger, T);
+    expect(l).toMatchObject({ saved: 3_000_000, percent: 25, remaining: 9_000_000, done: false, monthsLeft: 6, perMonth: 1_500_000 });
+    expect(monthsBetween('2026-12', '2026-12')).toBe(1);
+    expect(monthsBetween('2026-12', '2026-11')).toBe(0);
+  });
+
+  it('đủ mục tiêu: done, không cần gửi thêm', () => {
+    const goal = { id: 'g', name: 'Xe', target: 1_000_000, deadline: '2027-05-15', createdAt: T };
+    const ledger = [{ kind: 'saving' as const, id: 'm1', date: T, monthId: '2026-12', goalId: 'g', amount: 1_200_000 }];
+    expect(savingsLines([goal], ledger, T)[0]).toMatchObject({ done: true, remaining: 0, perMonth: null, percent: 120 });
+  });
+});
+
+describe('sổ, tổng kết tháng, sức khoẻ tài chính', () => {
+  it('gửi/rút hiện trong sổ với tên khoản, không tính là thu/chi tiêu dùng', () => {
+    addSavingsGoal({ name: 'Xe', target: 5_000_000 }, T, 1_000_000);
+    withdrawSaving(goalId(), 200_000, '2026-12-08');
+    const s = getState();
+    const rows = buildJournal({ month: '2026-12', ledger: s.ledger, status: s.status, months: s.months, savingsNames: { [goalId()]: 'Xe' } });
+    expect(rows.map((r) => [r.label, r.thu, r.chi])).toEqual([
+      ['Gửi tiết kiệm: Xe', 0, 1_000_000],
+      ['Rút tiết kiệm: Xe', 200_000, 0],
+    ]);
+    expect(monthFlow(s, '2026-12')).toMatchObject({ income: 0, spend: 0 });
+    expect(savingsFlowOf(s.ledger, '2026-12')).toEqual({ deposited: 1_000_000, withdrawn: 200_000 });
+  });
+});
+
+describe('schema 9 + đồng bộ', () => {
+  it('dữ liệu schema 8 nạp lên có savings rỗng; bút toán tiết kiệm hỏng bị bỏ', () => {
+    expect(SCHEMA_VERSION).toBe(9);
+    const s = migrate({
+      schemaVersion: 8,
+      balance: 100,
+      ledger: [
+        { kind: 'saving', id: 'ok', date: T, monthId: '2026-12', goalId: 'g', amount: 50 },
+        { kind: 'saving', id: 'bad', date: T, monthId: '2026-12', goalId: 'g', amount: 'x' },
+        { kind: 'income', id: 'i', date: T, monthId: '2026-12', amount: 10, label: 'thưởng' },
+      ],
+      savings: [{ id: 'g', name: 'Xe', target: 1000, createdAt: T }, { id: 'h', name: 'Hỏng', target: -1, createdAt: T }],
+    });
+    expect(s.schemaVersion).toBe(9);
+    expect(s.ledger.map((e) => e.id)).toEqual(['ok', 'i']);
+    expect(s.savings.map((g) => g.id)).toEqual(['g']);
+    expect(migrate({ schemaVersion: 8 }).savings).toEqual([]);
+  });
+
+  it('hai máy cùng gửi vào một khoản: gộp đủ cả hai lần, số dư trừ cả hai', () => {
+    addSavingsGoal({ name: 'Xe', target: 5_000_000 }, T);
+    const base = getState();
+    const id = goalId();
+    depositSaving(id, 300_000, T);
+    const local = getState();
+    applyRemoteState(base);
+    depositSaving(id, 700_000, T);
+    const remote = getState();
+    const m = mergeStates(base, local, remote);
+    expect(savedOf(m.ledger, id)).toBe(1_000_000);
+    expect(m.balance).toBe(4_000_000);
+  });
+});

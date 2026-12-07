@@ -11,10 +11,11 @@ import { fold } from '../core/money';
 import { foldMonthStatus, unfoldCarriedMonthStatus } from '../core/entries';
 import { foldTuitionStatus } from '../core/sessions';
 import type { Budget } from '../core/budget';
+import type { SavingsGoal } from '../core/savings';
 import { sanitizeSynced, type SyncedUsage } from './usage';
 import type { BalanceAdjustment, CutKey, ExtraIncome, ItemEntry, LedgerEntry, MonthAnalysis, PlanGroup, PlanItem, SessionLog, Tag, TransferOut, WalletTag } from '../core/types';
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export interface MonthData {
   id: MonthId;
@@ -80,6 +81,8 @@ export interface AppState {
   analyses: MonthAnalysis[];
   /** Hạn mức chi theo nhãn từng tháng ("đã chi" luôn tính lại, không lưu). */
   budgets: Budget[];
+  /** Khoản tiết kiệm (từ schema 9). Tiền đã để dành tính từ bút toán 'saving' trong sổ, không lưu ở đây. */
+  savings: SavingsGoal[];
   /** Số đếm cách dùng app theo máy (mỗi máy ghi khoá của mình). Chỉ thống kê, không ảnh hưởng tiền. */
   usage?: SyncedUsage;
   settings: Settings;
@@ -107,6 +110,7 @@ export function emptyState(): AppState {
     tags: [],
     analyses: [],
     budgets: [],
+    savings: [],
     settings: { ...DEFAULT_SETTINGS, aliases: { ...DEFAULT_ALIASES }, cutOrder: [...DEFAULT_CUT_ORDER] },
   };
 }
@@ -676,7 +680,8 @@ export function migrate(raw: unknown): AppState {
     ...(r as Partial<AppState>),
     balance: num(r.balance, 0),
     // Phần tử rác (null, số…) trong mảng làm sập mọi phép tính sau đó → bỏ; phần tử hợp lệ giữ nguyên.
-    ledger: objs<LedgerEntry>(r.ledger),
+    // Bút toán tiết kiệm hỏng (số tiền không phải số nguyên) sẽ làm số dư thành NaN → bỏ riêng loại này.
+    ledger: objs<LedgerEntry>(r.ledger).filter((e) => e.kind !== 'saving' || (typeof e.goalId === 'string' && Number.isSafeInteger(e.amount) && e.amount !== 0)),
     overrides: isObj(r.overrides) ? (r.overrides as DateOverrides) : {},
     closedMonths: isObj(r.closedMonths) ? (r.closedMonths as Record<string, ClosedMonth>) : {},
     sessions: objs<SessionLog>(r.sessions),
@@ -684,6 +689,7 @@ export function migrate(raw: unknown): AppState {
     tags: objs<Tag>(r.tags).filter((t) => typeof t.id === 'string' && typeof t.name === 'string'),
     analyses: objs<MonthAnalysis>(r.analyses).filter((a) => typeof a.id === 'string' && typeof a.monthId === 'string' && typeof a.text === 'string'),
     budgets: objs<Budget>(r.budgets).filter((b) => typeof b.id === 'string' && typeof b.tagId === 'string' && typeof b.month === 'string' && Number.isSafeInteger(b.limit) && b.limit >= 0),
+    savings: objs<SavingsGoal>(r.savings).filter((g) => typeof g.id === 'string' && typeof g.name === 'string' && Number.isSafeInteger(g.target) && g.target > 0),
     schemaVersion: SCHEMA_VERSION,
     settings: { ...base.settings, ...settings },
   };

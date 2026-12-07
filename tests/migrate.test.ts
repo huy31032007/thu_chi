@@ -573,7 +573,7 @@ describe('schema 8: chốt đơn giá buổi', () => {
         { id: 'd', itemId: 'khac', monthId: '2026-12', date: '2026-12-03', count: 1 },
       ],
     });
-    expect(s.schemaVersion).toBe(8);
+    expect(s.schemaVersion).toBe(SCHEMA_VERSION);
     expect(s.sessions.map((l) => l.rate)).toEqual([150_000, 150_000, 180_000, undefined]);
     expect(fillSessionRates(s)).toBe(s);
   });

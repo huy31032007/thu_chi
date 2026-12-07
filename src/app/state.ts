@@ -9,3 +9,4 @@ export { toggleOccurrence, receiveExtra, unreceiveExtra, toggleItemReceived, set
 export { addItemEntry, updateItemEntry, deleteItemEntry, toggleEntryReceived, receiveAllEntries } from './actions/entries';
 export { addSession, removeSession, payTuition, setPaymentNote, tuitionPayments } from './actions/sessions';
 export { updateSettings, setItemTags, setQuickTags, addTag, deleteTag, saveAnalysis, deleteAnalysis, setBudget, deleteBudget } from './actions/tags';
+export { addSavingsGoal, updateSavingsGoal, depositSaving, withdrawSaving, deleteSavingMove, deleteSavingsGoal } from './actions/savings';
