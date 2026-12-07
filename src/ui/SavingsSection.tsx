@@ -2,10 +2,10 @@ import { useState } from 'preact/hooks';
 import { parseLimit } from '../core/budget';
 import { ddmm, type ISODate } from '../core/dates';
 import { fmtK, speakVnd } from '../core/money';
-import { itemsTotal, savingsLines, type SavingsLine, type WishItem } from '../core/savings';
+import { buySplit, itemsTotal, purchaseMoveIds, savingsLines, type SavingsLine, type WishItem } from '../core/savings';
 import { newId } from '../core/plan';
-import { addSavingsGoal, deleteSavingMove, deleteSavingsGoal, depositSaving, updateSavingsGoal, withdrawSaving, type AppState } from '../app/state';
-import { IconPencil, IconPlus, IconTrash, Segmented, Sheet, SheetTop } from './common';
+import { addSavingsGoal, buyWishItem, unbuyWishItem, deleteSavingMove, deleteSavingsGoal, depositSaving, updateSavingsGoal, withdrawSaving, type AppState } from '../app/state';
+import { Check, IconPencil, IconPlus, IconTrash, Segmented, Sheet, SheetTop } from './common';
 
 type SheetState = { mode: 'new' } | { mode: 'goal'; id: string } | { mode: 'edit'; id: string } | null;
 
@@ -21,8 +21,10 @@ const toInputK = (v: number) => (v % 1000 === 0 ? String(v / 1000) : `${v}đ`);
 const monthYear = (d: ISODate) => `${Number(d.slice(5, 7))}/${d.slice(0, 4)}`;
 
 function footOf(l: SavingsLine): string {
-  if (l.done) return l.saved > l.goal.target ? `Đã đủ mục tiêu, dư ${fmtK(l.saved - l.goal.target)}` : 'Đã đủ mục tiêu';
-  const base = `Còn thiếu ${fmtK(l.remaining)}`;
+  const have = l.saved + l.spent;
+  const bought = l.spent > 0 ? ` · đã mua ${fmtK(l.spent)}, còn trong khoản ${fmtK(l.saved)}` : '';
+  if (l.done) return (have > l.goal.target ? `Đã đủ mục tiêu, dư ${fmtK(have - l.goal.target)}` : 'Đã đủ mục tiêu') + bought;
+  const base = `Còn thiếu ${fmtK(l.remaining)}${bought}`;
   if (l.monthsLeft === null || !l.goal.deadline) return base;
   if (l.monthsLeft <= 0) return `${base} · đã quá hạn ${monthYear(l.goal.deadline)}`;
   return `${base} · cần ~${fmtK(l.perMonth ?? 0)}/tháng tới ${monthYear(l.goal.deadline)}`;
@@ -66,7 +68,7 @@ export function SavingsSection({ s, t }: { s: AppState; t: ISODate }) {
               </span>
               <span class="budget-body">
                 <span class="budget-nums num">
-                  <b>{fmtK(l.saved)}</b> / {fmtK(l.goal.target)}
+                  <b>{fmtK(l.saved + l.spent)}</b> / {fmtK(l.goal.target)}
                 </span>
                 <span class="budget-pct num savings-pct">{l.percent}%</span>
               </span>
@@ -95,6 +97,48 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
   const amount = parseLimit(text);
   const after = amount === null ? null : s.balance + (dir === 'in' ? -amount : amount);
   const { goal } = line;
+  const [confirm, setConfirm] = useState<{ item: WishItem; buy: boolean } | null>(null);
+  const lockedMoves = purchaseMoveIds(s.savings);
+
+  if (confirm) {
+    const { item, buy } = confirm;
+    const split = buySplit(item.price, line.saved);
+    const close = () => setConfirm(null);
+    return (
+      <Sheet onClose={close} labelledBy="buy-h">
+        <SheetTop id="buy-h" title={buy ? `Đã mua ${item.name}?` : `Bỏ đánh dấu đã mua ${item.name}?`} onClose={close} />
+        <div class="card wish-total">
+          <span>{item.name}</span>
+          <b class="num">{fmtK(item.price)}</b>
+        </div>
+        {buy ? (
+          <p>
+            {split.fromWallet === 0
+              ? `Trừ ${fmtK(item.price)} khỏi khoản ${goal.name} (còn lại ${fmtK(line.saved - item.price)}) và ghi một khoản chi ${fmtK(item.price)}.`
+              : split.fromGoal > 0
+                ? `Khoản ${goal.name} chỉ còn ${fmtK(split.fromGoal)}: trừ hết số đó, phần thiếu ${fmtK(split.fromWallet)} trừ vào số dư ví (còn ${fmtK(s.balance - split.fromWallet)}). Ghi một khoản chi ${fmtK(item.price)}.`
+                : `Khoản ${goal.name} chưa có tiền: cả ${fmtK(item.price)} trừ vào số dư ví (còn ${fmtK(s.balance - item.price)}). Ghi một khoản chi ${fmtK(item.price)}.`}
+          </p>
+        ) : (
+          <p>Hoàn lại tiền như trước khi mua: xoá lần rút khỏi khoản và khoản chi {fmtK(item.price)} đã ghi lúc mua.</p>
+        )}
+        <button
+          class={'btn' + (buy ? '' : ' danger')}
+          data-autofocus
+          onClick={() => {
+            const r = buy ? buyWishItem(goal.id, item.id, t) : unbuyWishItem(goal.id, item.id);
+            setErr(r);
+            close();
+          }}
+        >
+          {buy ? 'Xác nhận đã mua' : 'Bỏ đánh dấu, hoàn tiền'}
+        </button>
+        <button class="btn gray" onClick={close}>
+          Huỷ
+        </button>
+      </Sheet>
+    );
+  }
 
   const submit = (e: Event) => {
     e.preventDefault();
@@ -113,7 +157,7 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
         <div class="card savings-summary">
           <div class="budget-body">
             <span class="budget-nums num">
-              <b>{fmtK(line.saved)}</b> / {fmtK(goal.target)}
+              <b>{fmtK(line.saved + line.spent)}</b> / {fmtK(goal.target)}
             </span>
             <span class="budget-pct num savings-pct">{line.percent}%</span>
           </div>
@@ -122,11 +166,21 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
           </div>
           <p class={'budget-foot' + (line.done ? ' savings-done' : '')}>{footOf(line)}</p>
           {goal.items && goal.items.length > 0 && (
-            <ul class="wish-list wish-view" aria-label="Món muốn mua">
+            <ul class="wish-list wish-view" aria-label="Món muốn mua, tích khi đã mua">
               {goal.items.map((x) => (
-                <li key={x.id}>
-                  <span class="grow">{x.name}</span>
-                  <span class="num">{fmtK(x.price)}</span>
+                <li key={x.id} class={x.bought ? 'is-bought' : undefined}>
+                  <button
+                    type="button"
+                    class="wish-check"
+                    aria-pressed={!!x.bought}
+                    aria-label={`${x.name} ${fmtK(x.price)}: ${x.bought ? 'đã mua, chạm để bỏ đánh dấu' : 'chưa mua, chạm khi đã mua'}`}
+                    onClick={() => setConfirm({ item: x, buy: !x.bought })}
+                  >
+                    <Check on={!!x.bought} />
+                    <span class="grow">{x.name}</span>
+                    {x.bought && <span class="l2 num">mua {ddmm(x.bought.date)}</span>}
+                    <span class="num">{fmtK(x.price)}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -201,9 +255,13 @@ function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; l
                     <span class="l2 num">{ddmm(m.date)}</span>
                     <span class="grow">{m.amount > 0 ? 'Gửi vào' : 'Rút ra'}{m.note ? ` · ${m.note}` : ''}</span>
                     <span class={'num ' + (m.amount > 0 ? 'green' : 'red')}>{m.amount > 0 ? '+' : '−'}{fmtK(Math.abs(m.amount))}</span>
-                    <button class="icon-btn" aria-label={`Xoá lần ${m.amount > 0 ? 'gửi' : 'rút'} ${fmtK(Math.abs(m.amount))} ngày ${ddmm(m.date)}`} onClick={() => deleteSavingMove(m.id)}>
-                      <IconTrash />
-                    </button>
+                    {lockedMoves.has(m.id) ? (
+                      <span class="icon-btn" aria-hidden="true" />
+                    ) : (
+                      <button class="icon-btn" aria-label={`Xoá lần ${m.amount > 0 ? 'gửi' : 'rút'} ${fmtK(Math.abs(m.amount))} ngày ${ddmm(m.date)}`} onClick={() => deleteSavingMove(m.id)}>
+                        <IconTrash />
+                      </button>
+                    )}
                   </li>
                 ))}
             </ul>
@@ -306,9 +364,13 @@ function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate;
                 <li key={x.id}>
                   <span class="grow">{x.name}</span>
                   <span class="num">{fmtK(x.price)}</span>
-                  <button type="button" class="icon-btn" aria-label={`Xoá món ${x.name}`} onClick={() => setItems(items.filter((y) => y.id !== x.id))}>
-                    <IconTrash />
-                  </button>
+                  {x.bought ? (
+                    <span class="tag" title="Bỏ tích ở bảng khoản để xoá">đã mua</span>
+                  ) : (
+                    <button type="button" class="icon-btn" aria-label={`Xoá món ${x.name}`} onClick={() => setItems(items.filter((y) => y.id !== x.id))}>
+                      <IconTrash />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
