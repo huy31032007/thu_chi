@@ -2170,6 +2170,25 @@ html { overflow-x: clip; }
 .outside-row.tag-spend:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
 .budget-tags .budget-txns { padding: 0 14px 8px; }
 @media (prefers-reduced-motion: reduce) { .bar > span { transition: none; } }
+
+/* Khoản tiết kiệm (tab Ngân sách): thẻ bấm được, thanh màu đất nung, đủ mục tiêu thì xanh. */
+.savings { margin-top: 14px; }
+.savings-total { font-weight: 600; color: var(--gold); }
+.lv-save { --lv: var(--accent); }
+.is-done .lv-save, .savings-summary:has(.savings-done) .lv-save { --lv: var(--green); }
+.savings-pct { color: var(--gold); }
+.is-done .savings-pct { color: var(--green-ink); }
+.savings-card { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.savings-card:active { transform: scale(0.99); }
+.savings-card .budget-top { margin: 0; min-height: 28px; }
+.savings-top .tag { margin-left: auto; flex: none; }
+.savings-card .budget-body, .savings-card .budget-foot { display: flex; }
+.budget-foot.savings-done { color: var(--green-ink); font-weight: 650; }
+.savings-summary { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.savings-edit { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.savings-moves { border-top: 0; padding-top: 0; }
+.savings-moves li { align-items: center; }
+.savings-moves .icon-btn { margin: -6px -8px -6px 0; }
 .budget-txns .grow, .outside-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ═════════ Máy tính: dàn ngang, tận dụng màn rộng ═════════ */
@@ -2185,6 +2204,8 @@ html { overflow-x: clip; }
   .budget-layout { display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; padding: 0 16px; }
   .budget-layout > .ratio-card { position: sticky; top: 12px; margin: 0; }
   .budget-layout > .budget-list { margin: 0; }
+  .budget-layout > .savings { grid-column: 2; margin: 0; }
+  .budget-layout > .ratio-card { grid-row: span 2; }
   .budget-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .navbar { padding-left: 24px; padding-right: 24px; }
 }

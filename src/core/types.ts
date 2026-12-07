@@ -192,4 +192,19 @@ export interface TransferOut {
   readonly note?: string;
 }
 
-export type LedgerEntry = QuickExpense | BalanceAdjustment | ExtraIncome | EnvelopeRelease | TransferOut;
+/**
+ * Gửi tiền vào (amount > 0) hoặc rút ra (amount < 0) một khoản tiết kiệm (từ schema 9).
+ * Gửi vào làm số dư ví chi tiêu giảm đúng số đó; rút ra cộng lại. Không tính là thu hay chi.
+ */
+export interface SavingMove {
+  readonly kind: 'saving';
+  readonly id: string;
+  readonly date: ISODate;
+  readonly monthId: MonthId;
+  readonly goalId: string;
+  /** Đồng, số nguyên khác 0: dương = gửi vào, âm = rút ra. */
+  readonly amount: number;
+  readonly note?: string;
+}
+
+export type LedgerEntry = QuickExpense | BalanceAdjustment | ExtraIncome | EnvelopeRelease | TransferOut | SavingMove;

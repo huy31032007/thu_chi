@@ -17,6 +17,8 @@ export function balanceEffect(e: LedgerEntry): number {
       return e.amount;
     case 'transfer':
       return -e.amount;
+    case 'saving': // gửi vào (+) làm ví chi tiêu giảm, rút ra (−) làm ví tăng
+      return -e.amount;
     case 'release': // dữ liệu cũ, không ghi nữa
       return 0;
   }

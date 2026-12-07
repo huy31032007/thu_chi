@@ -1,0 +1,97 @@
+import { isValidISO, monthOf, type ISODate } from '../../core/dates';
+import { newId } from '../../core/plan';
+import { savedOf, type SavingsGoal } from '../../core/savings';
+import type { SavingMove } from '../../core/types';
+import { addEntry, commit, getState, removeEntries } from '../store';
+
+// ───────────── Khoản tiết kiệm ─────────────
+
+const cleanName = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, 60);
+
+export interface GoalInput {
+  name: string;
+  target: number;
+  deadline?: ISODate;
+}
+
+function check(i: GoalInput, today: ISODate): string | null {
+  if (!cleanName(i.name)) return 'Nhập tên khoản tiết kiệm, vd Mua xe';
+  if (!Number.isSafeInteger(i.target) || i.target <= 0) return 'Số tiền mục tiêu phải lớn hơn 0';
+  if (i.deadline !== undefined && (!isValidISO(i.deadline) || i.deadline.slice(0, 7) < today.slice(0, 7))) return 'Hạn phải từ tháng này trở đi';
+  return null;
+}
+
+/** Tạo khoản tiết kiệm. `firstDeposit` > 0 → gửi luôn số đó (trừ vào số dư). Trả về lỗi hoặc null. */
+export function addSavingsGoal(i: GoalInput, today: ISODate, firstDeposit = 0): string | null {
+  const err = check(i, today);
+  if (err) return err;
+  if (!Number.isSafeInteger(firstDeposit) || firstDeposit < 0) return 'Số tiền gửi trước không đúng';
+  const goal: SavingsGoal = { id: newId(), name: cleanName(i.name), target: i.target, createdAt: today, ...(i.deadline ? { deadline: i.deadline } : {}) };
+  commit(`Đã tạo khoản tiết kiệm ${goal.name}.`, (st) => {
+    const next = { ...st, savings: [...st.savings, goal] };
+    return firstDeposit > 0 ? addEntry(next, move(goal.id, firstDeposit, today)) : next;
+  });
+  return null;
+}
+
+/** Sửa tên / mục tiêu / hạn. Không đụng tiền đã gửi. */
+export function updateSavingsGoal(id: string, i: GoalInput, today: ISODate): string | null {
+  const cur = getState().savings.find((g) => g.id === id);
+  if (!cur) return 'Khoản tiết kiệm không còn tồn tại';
+  // Hạn cũ đã qua mà người dùng giữ nguyên thì vẫn cho lưu.
+  const err = check({ ...i, deadline: i.deadline === cur.deadline ? undefined : i.deadline }, today);
+  if (err) return err;
+  const { deadline: _d, ...rest } = cur;
+  const goal: SavingsGoal = { ...rest, name: cleanName(i.name), target: i.target, ...(i.deadline ? { deadline: i.deadline } : {}) };
+  commit('Đã lưu khoản tiết kiệm.', (st) => ({ ...st, savings: st.savings.map((g) => (g.id === id ? goal : g)) }));
+  return null;
+}
+
+function move(goalId: string, amount: number, date: ISODate, note?: string): SavingMove {
+  const n = note?.replace(/\s+/g, ' ').trim().slice(0, 100);
+  return { kind: 'saving', id: newId(), date, monthId: monthOf(date), goalId, amount, ...(n ? { note: n } : {}) };
+}
+
+/** Gửi thêm vào khoản tiết kiệm: số dư ví chi tiêu giảm `amount`. */
+export function depositSaving(goalId: string, amount: number, date: ISODate, note?: string): string | null {
+  const goal = getState().savings.find((g) => g.id === goalId);
+  if (!goal) return 'Khoản tiết kiệm không còn tồn tại';
+  if (!Number.isSafeInteger(amount) || amount <= 0) return 'Số tiền phải lớn hơn 0';
+  if (!isValidISO(date)) return 'Chọn ngày hợp lệ';
+  commit(`Đã gửi vào ${goal.name}.`, (st) => addEntry(st, move(goalId, amount, date, note)));
+  return null;
+}
+
+/** Rút ra khỏi khoản tiết kiệm (không quá số đã để dành): số dư ví chi tiêu tăng `amount`. */
+export function withdrawSaving(goalId: string, amount: number, date: ISODate, note?: string): string | null {
+  const s = getState();
+  const goal = s.savings.find((g) => g.id === goalId);
+  if (!goal) return 'Khoản tiết kiệm không còn tồn tại';
+  if (!Number.isSafeInteger(amount) || amount <= 0) return 'Số tiền phải lớn hơn 0';
+  if (!isValidISO(date)) return 'Chọn ngày hợp lệ';
+  if (amount > savedOf(s.ledger, goalId)) return 'Số rút lớn hơn số đã để dành';
+  commit(`Đã rút từ ${goal.name}.`, (st) => addEntry(st, move(goalId, -amount, date, note)));
+  return null;
+}
+
+/** Xoá một lần gửi/rút ghi nhầm (số dư trả lại như trước lần đó). */
+export function deleteSavingMove(id: string) {
+  const e = getState().ledger.find((x) => x.id === id);
+  if (!e || e.kind !== 'saving') return;
+  commit(e.amount > 0 ? 'Đã xoá lần gửi.' : 'Đã xoá lần rút.', (st) => removeEntries(st, (x) => x.id === id));
+}
+
+/**
+ * Xoá khoản tiết kiệm. Tiền còn trong khoản được rút hết về số dư (ghi thành một lần rút, ngày `today`),
+ * lịch sử gửi/rút giữ nguyên nên số dư và sổ các tháng trước không đổi.
+ */
+export function deleteSavingsGoal(id: string, today: ISODate) {
+  const s = getState();
+  const goal = s.savings.find((g) => g.id === id);
+  if (!goal) return;
+  const left = savedOf(s.ledger, id);
+  commit(`Đã xoá khoản tiết kiệm ${goal.name}.`, (st) => {
+    const next = { ...st, savings: st.savings.filter((g) => g.id !== id) };
+    return left > 0 ? addEntry(next, move(id, -left, today, `xoá khoản ${goal.name}`)) : next;
+  });
+}

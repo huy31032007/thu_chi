@@ -1,0 +1,313 @@
+import { useState } from 'preact/hooks';
+import { parseLimit } from '../core/budget';
+import { ddmm, type ISODate } from '../core/dates';
+import { fmtK, speakVnd } from '../core/money';
+import { savingsLines, type SavingsLine } from '../core/savings';
+import { addSavingsGoal, deleteSavingMove, deleteSavingsGoal, depositSaving, updateSavingsGoal, withdrawSaving, type AppState } from '../app/state';
+import { IconPencil, IconPlus, IconTrash, Segmented, Sheet, SheetTop } from './common';
+
+type SheetState = { mode: 'new' } | { mode: 'goal'; id: string } | { mode: 'edit'; id: string } | null;
+
+const QUICK = [
+  ['100k', 100_000],
+  ['200k', 200_000],
+  ['500k', 500_000],
+  ['1tr', 1_000_000],
+] as const;
+
+const toInputK = (v: number) => (v % 1000 === 0 ? String(v / 1000) : `${v}đ`);
+/** "2027-06-30" → "6/2027". */
+const monthYear = (d: ISODate) => `${Number(d.slice(5, 7))}/${d.slice(0, 4)}`;
+
+function footOf(l: SavingsLine): string {
+  if (l.done) return l.saved > l.goal.target ? `Đã đủ mục tiêu, dư ${fmtK(l.saved - l.goal.target)}` : 'Đã đủ mục tiêu';
+  const base = `Còn thiếu ${fmtK(l.remaining)}`;
+  if (l.monthsLeft === null || !l.goal.deadline) return base;
+  if (l.monthsLeft <= 0) return `${base} · đã quá hạn ${monthYear(l.goal.deadline)}`;
+  return `${base} · cần ~${fmtK(l.perMonth ?? 0)}/tháng tới ${monthYear(l.goal.deadline)}`;
+}
+
+/** Mục "Khoản tiết kiệm" ở tab Ngân sách: không theo tháng, luôn hiện mọi khoản. */
+export function SavingsSection({ s, t }: { s: AppState; t: ISODate }) {
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const lines = savingsLines(s.savings, s.ledger, t);
+  const total = lines.reduce((a, l) => a + l.saved, 0);
+  const current = sheet && sheet.mode !== 'new' ? lines.find((l) => l.goal.id === sheet.id) : undefined;
+
+  return (
+    <section class="group savings" aria-labelledby="sav-h">
+      <div class="budget-list-head">
+        <h2 class="group-h" id="sav-h">
+          Khoản tiết kiệm{lines.length > 0 && <span class="savings-total num">{' · '}{fmtK(total)}</span>}
+        </h2>
+        <button class="pill" onClick={() => setSheet({ mode: 'new' })}>
+          <IconPlus /> Tạo khoản tiết kiệm
+        </button>
+      </div>
+
+      {lines.length === 0 ? (
+        <div class="card budget-empty">
+          <p>Chưa có khoản tiết kiệm nào. Tạo một khoản (vd Mua xe 20tr) rồi gửi dần vào; tiền gửi được trừ khỏi số dư để không lỡ tiêu mất.</p>
+        </div>
+      ) : (
+        <div class="budget-grid">
+          {lines.map((l) => (
+            <button
+              class={'card budget-card savings-card' + (l.done ? ' is-done' : '')}
+              key={l.goal.id}
+              onClick={() => setSheet({ mode: 'goal', id: l.goal.id })}
+              aria-label={`${l.goal.name}: đã để dành ${speakVnd(l.saved)} trên ${speakVnd(l.goal.target)}, ${l.percent}%`}
+            >
+              <span class="budget-top savings-top">
+                <span class="budget-name">{l.goal.name}</span>
+                {l.goal.deadline && <span class="tag">hạn {monthYear(l.goal.deadline)}</span>}
+              </span>
+              <span class="budget-body">
+                <span class="budget-nums num">
+                  <b>{fmtK(l.saved)}</b> / {fmtK(l.goal.target)}
+                </span>
+                <span class="budget-pct num savings-pct">{l.percent}%</span>
+              </span>
+              <span class="bar lv-save" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, l.percent)}%` }} />
+              </span>
+              <span class={'budget-foot' + (l.done ? ' savings-done' : '')}>{footOf(l)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {sheet?.mode === 'new' && <GoalForm s={s} t={t} onClose={() => setSheet(null)} />}
+      {sheet?.mode === 'edit' && current && <GoalForm s={s} t={t} line={current} onClose={() => setSheet({ mode: 'goal', id: current.goal.id })} onDeleted={() => setSheet(null)} />}
+      {sheet?.mode === 'goal' && current && <GoalSheet s={s} t={t} line={current} onEdit={() => setSheet({ mode: 'edit', id: current.goal.id })} onClose={() => setSheet(null)} />}
+    </section>
+  );
+}
+
+/** Chi tiết một khoản: gửi thêm / rút, lịch sử. */
+function GoalSheet({ s, t, line, onEdit, onClose }: { s: AppState; t: ISODate; line: SavingsLine; onEdit: () => void; onClose: () => void }) {
+  const [dir, setDir] = useState<'in' | 'out'>('in');
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const amount = parseLimit(text);
+  const after = amount === null ? null : s.balance + (dir === 'in' ? -amount : amount);
+  const { goal } = line;
+
+  const submit = (e: Event) => {
+    e.preventDefault();
+    if (amount === null) return setErr('Nhập số tiền lớn hơn 0, vd 500k, 1tr hoặc 500.000');
+    const r = dir === 'in' ? depositSaving(goal.id, amount, t, note) : withdrawSaving(goal.id, amount, t, note);
+    if (r) return setErr(r);
+    setText('');
+    setNote('');
+    setErr(null);
+  };
+
+  return (
+    <Sheet onClose={onClose} labelledBy="gsheet-h">
+      <SheetTop id="gsheet-h" title={goal.name} onClose={onClose} />
+      <div class="stack" style={{ gap: '14px' }}>
+        <div class="card savings-summary">
+          <div class="budget-body">
+            <span class="budget-nums num">
+              <b>{fmtK(line.saved)}</b> / {fmtK(goal.target)}
+            </span>
+            <span class="budget-pct num savings-pct">{line.percent}%</span>
+          </div>
+          <div class="bar lv-save" aria-hidden="true">
+            <span style={{ width: `${Math.min(100, line.percent)}%` }} />
+          </div>
+          <p class={'budget-foot' + (line.done ? ' savings-done' : '')}>{footOf(line)}</p>
+          <button type="button" class="pill savings-edit" onClick={onEdit}>
+            <IconPencil /> Sửa khoản
+          </button>
+        </div>
+
+        <form class="stack" onSubmit={submit} style={{ gap: '10px' }}>
+          <Segmented
+            label="Gửi hay rút"
+            value={dir}
+            options={[
+              ['in', 'Gửi thêm'],
+              ['out', 'Rút ra'],
+            ]}
+            onChange={(v) => {
+              setDir(v);
+              setErr(null);
+            }}
+          />
+          <input
+            class="field num"
+            inputMode="decimal"
+            placeholder="Số tiền, vd 500k, 1tr"
+            aria-label={dir === 'in' ? 'Số tiền gửi thêm' : 'Số tiền rút ra'}
+            value={text}
+            onInput={(e) => {
+              setText(e.currentTarget.value);
+              setErr(null);
+            }}
+          />
+          <div class="chips">
+            {QUICK.map(([l, v]) => (
+              <button type="button" class="chip" key={l} aria-pressed={amount === v} onClick={() => setText(String(v / 1000))}>
+                {l}
+              </button>
+            ))}
+            {dir === 'in' && line.remaining > 0 && (
+              <button type="button" class="chip" aria-pressed={amount === line.remaining} onClick={() => setText(toInputK(line.remaining))}>
+                Đủ mục tiêu ({fmtK(line.remaining)})
+              </button>
+            )}
+            {dir === 'out' && line.saved > 0 && (
+              <button type="button" class="chip" aria-pressed={amount === line.saved} onClick={() => setText(toInputK(line.saved))}>
+                Rút hết ({fmtK(line.saved)})
+              </button>
+            )}
+          </div>
+          <input class="field" placeholder="Ghi chú (tuỳ chọn)" aria-label="Ghi chú" autocomplete="off" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
+          <p class={'preview' + (err ? ' err' : after !== null && after < 0 ? ' err' : ' gold')} aria-live="polite">
+            {err ?? (after === null ? (text.trim() ? 'Số tiền chưa đúng' : '') : `Số dư ví sau khi ${dir === 'in' ? 'gửi' : 'rút'}: ${fmtK(after)}${after < 0 ? ' (âm)' : ''}`)}
+          </p>
+          <button class="btn" type="submit" disabled={amount === null || (dir === 'out' && line.saved <= 0)}>
+            {dir === 'in' ? 'Gửi vào khoản' : 'Rút về số dư'}
+          </button>
+        </form>
+
+        <div>
+          <h3 class="group-h" style={{ padding: '0 4px' }}>
+            Lịch sử gửi / rút
+          </h3>
+          {line.moves.length === 0 ? (
+            <p class="hint">Chưa gửi lần nào.</p>
+          ) : (
+            <ul class="budget-txns savings-moves">
+              {[...line.moves]
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .map((m) => (
+                  <li key={m.id}>
+                    <span class="l2 num">{ddmm(m.date)}</span>
+                    <span class="grow">{m.amount > 0 ? 'Gửi vào' : 'Rút ra'}{m.note ? ` · ${m.note}` : ''}</span>
+                    <span class={'num ' + (m.amount > 0 ? 'green' : 'red')}>{m.amount > 0 ? '+' : '−'}{fmtK(Math.abs(m.amount))}</span>
+                    <button class="icon-btn" aria-label={`Xoá lần ${m.amount > 0 ? 'gửi' : 'rút'} ${fmtK(Math.abs(m.amount))} ngày ${ddmm(m.date)}`} onClick={() => deleteSavingMove(m.id)}>
+                      <IconTrash />
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Tạo / sửa khoản: tên, mục tiêu, hạn (tuỳ chọn), gửi trước (khi tạo). */
+function GoalForm({ s, t, line, onClose, onDeleted }: { s: AppState; t: ISODate; line?: SavingsLine; onClose: () => void; onDeleted?: () => void }) {
+  const g = line?.goal;
+  const [name, setName] = useState(g?.name ?? '');
+  const [text, setText] = useState(g ? toInputK(g.target) : '');
+  const [deadline, setDeadline] = useState<string>(g?.deadline ?? '');
+  const [first, setFirst] = useState('');
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const target = parseLimit(text);
+  const firstAmt = first.trim() ? parseLimit(first) : 0;
+
+  const save = (e: Event) => {
+    e.preventDefault();
+    if (target === null) return setErr('Nhập số tiền mục tiêu lớn hơn 0, vd 20tr');
+    if (firstAmt === null) return setErr('Số tiền gửi trước chưa đúng');
+    const input = { name, target, deadline: deadline || undefined };
+    const r = g ? updateSavingsGoal(g.id, input, t) : addSavingsGoal(input, t, firstAmt);
+    if (r) return setErr(r);
+    onClose();
+  };
+
+  if (g && confirmDel) {
+    return (
+      <Sheet onClose={() => setConfirmDel(false)} labelledBy="gdel-h">
+        <SheetTop id="gdel-h" title={`Xoá khoản "${g.name}"?`} onClose={() => setConfirmDel(false)} />
+        <p>{line && line.saved > 0 ? `${fmtK(line.saved)} đang để dành sẽ được rút hết về số dư. ` : ''}Lịch sử gửi/rút vẫn nằm trong sổ. Có thể hoàn tác trong 5 giây.</p>
+        <button
+          class="btn danger"
+          onClick={() => {
+            deleteSavingsGoal(g.id, t);
+            onDeleted?.();
+          }}
+        >
+          Xoá khoản tiết kiệm
+        </button>
+        <button class="btn gray" data-autofocus onClick={() => setConfirmDel(false)}>
+          Giữ lại
+        </button>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet onClose={onClose} labelledBy="gform-h">
+      <SheetTop id="gform-h" title={g ? 'Sửa khoản tiết kiệm' : 'Tạo khoản tiết kiệm'} onClose={onClose} />
+      <form class="stack" onSubmit={save} style={{ gap: '14px' }}>
+        <div>
+          <h2 class="group-h" style={{ padding: '0 4px' }}>
+            Tên khoản
+          </h2>
+          <input
+            class="field"
+            placeholder="vd Mua xe, Quỹ dự phòng"
+            aria-label="Tên khoản tiết kiệm"
+            autocomplete="off"
+            value={name}
+            data-autofocus={g ? undefined : true}
+            onInput={(e) => {
+              setName(e.currentTarget.value);
+              setErr(null);
+            }}
+          />
+        </div>
+        <div>
+          <h2 class="group-h" style={{ padding: '0 4px' }}>
+            Số tiền mục tiêu
+          </h2>
+          <input
+            class="field num"
+            inputMode="decimal"
+            placeholder="vd 20tr, 5000k, 20.000.000"
+            aria-label="Số tiền mục tiêu"
+            value={text}
+            onInput={(e) => {
+              setText(e.currentTarget.value);
+              setErr(null);
+            }}
+          />
+          <p class="preview gold">{target !== null ? `= ${fmtK(target)}` : text.trim() ? 'Số tiền chưa đúng' : ''}</p>
+        </div>
+        <div class="card">
+          <label class="form-row">
+            <span>Hạn (tuỳ chọn)</span>
+            <input class="field" type="date" min={t} value={deadline} aria-label="Hạn muốn đủ tiền" onInput={(e) => { setDeadline(e.currentTarget.value); setErr(null); }} />
+          </label>
+        </div>
+        {!g && (
+          <div>
+            <h2 class="group-h" style={{ padding: '0 4px' }}>
+              Gửi trước (tuỳ chọn)
+            </h2>
+            <input class="field num" inputMode="decimal" placeholder="vd 500k" aria-label="Số tiền gửi trước" value={first} onInput={(e) => { setFirst(e.currentTarget.value); setErr(null); }} />
+            <p class="hint">Số này được trừ khỏi số dư ví ({fmtK(s.balance)}) ngay khi tạo.</p>
+          </div>
+        )}
+        <p class="preview err" aria-live="polite">{err ?? ''}</p>
+        <button class="btn" type="submit" disabled={target === null || !name.trim()}>
+          {g ? 'Lưu' : 'Tạo khoản tiết kiệm'}
+        </button>
+        {g && (
+          <button type="button" class="btn danger" onClick={() => setConfirmDel(true)}>
+            Xoá khoản tiết kiệm
+          </button>
+        )}
+      </form>
+    </Sheet>
+  );
+}

@@ -392,6 +392,7 @@ export function CloseMonthSheet({ s, t, month, onClose, onAnalyze }: { s: AppSta
           </div>
           {row('Chi nhanh', c.quickSpent)}
           {row('Đã chuyển chứng khoán', c.transferred.stocks)}
+          {c.savedNet !== 0 && row(c.savedNet > 0 ? 'Gửi tiết kiệm' : 'Rút tiết kiệm', Math.abs(c.savedNet))}
           {c.adjustments !== 0 && row('Điều chỉnh đối soát', c.adjustments)}
           <div class="day-total">
             <span>Dư thực tế</span>

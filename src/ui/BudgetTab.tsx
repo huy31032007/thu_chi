@@ -5,6 +5,7 @@ import { fmtK, speakVnd } from '../core/money';
 import { cleanTagName, tagIdOf } from '../core/tags';
 import { monthExpenseTxns, paidOf } from '../app/derive';
 import { addTag, deleteBudget, setBudget, type AppState } from '../app/state';
+import { SavingsSection } from './SavingsSection';
 import { CountUp, IconChevron, IconPencil, IconPlus, Sheet, SheetTop } from './common';
 
 /** Màu riêng cho mỗi nhãn (suy từ id, ổn định giữa các máy). */
@@ -103,7 +104,10 @@ export function BudgetTab({ s, t, month, onMonth }: { s: AppState; t: ISODate; m
           )}
         </section>
 
-        {/* Khu vực 2: ngân sách theo nhãn */}
+        {/* Khu vực 2: khoản tiết kiệm (không theo tháng) */}
+        <SavingsSection s={s} t={t} />
+
+        {/* Khu vực 3: ngân sách theo nhãn */}
         <section class="group budget-list" aria-labelledby="bud-list-h">
           <div class="budget-list-head">
             <h2 class="group-h" id="bud-list-h">
