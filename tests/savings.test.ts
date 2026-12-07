@@ -4,7 +4,7 @@ vi.mock('../src/app/storage', () => ({ loadRaw: async () => null, saveRaw: async
 
 import { monthFlow } from '../src/app/health';
 import { emptyState, migrate, SCHEMA_VERSION } from '../src/app/migrate';
-import { addSavingsGoal, applyRemoteState, deleteSavingMove, deleteSavingsGoal, depositSaving, getState, undo, onCommit, updateSavingsGoal, withdrawSaving } from '../src/app/state';
+import { addSavingsGoal, applyRemoteState, buyWishItem, unbuyWishItem, deleteSavingMove, deleteSavingsGoal, depositSaving, getState, undo, onCommit, updateSavingsGoal, withdrawSaving } from '../src/app/state';
 import { mergeStates } from '../src/app/sync';
 import { buildJournal } from '../src/core/journal';
 import { monthsBetween, savedOf, savingsFlowOf, savingsLines } from '../src/core/savings';
@@ -176,5 +176,59 @@ describe('món muốn mua', () => {
       savings: [{ id: 'g', name: 'Quà', target: 100, createdAt: T, items: [{ id: 'x', name: 'A', price: 100 }, { id: 'y', name: '', price: 5 }, { id: 'z', name: 'B', price: -1 }] }],
     });
     expect(s.savings[0].items).toEqual([{ id: 'x', name: 'A', price: 100 }]);
+  });
+});
+
+describe('tích đã mua món', () => {
+  const items = [
+    { id: 'a', name: 'Tai nghe', price: 1_500_000 },
+    { id: 'b', name: 'Hoa', price: 300_000 },
+  ];
+  const line = () => savingsLines(getState().savings, getState().ledger, T)[0];
+
+  it('đủ tiền: trừ khỏi khoản, ghi chi đủ giá, số dư ví không đổi; tiến độ giữ nguyên', () => {
+    addSavingsGoal({ name: 'Quà', target: 0, items }, T, 1_800_000);
+    const id = goalId();
+    expect(getState().balance).toBe(3_200_000);
+    expect(buyWishItem(id, 'a', T)).toBeNull();
+    const s = getState();
+    expect(s.balance).toBe(3_200_000);
+    expect(savedOf(s.ledger, id)).toBe(300_000);
+    expect(s.ledger.filter((e) => e.kind === 'expense').map((e) => [e.label, e.amount])).toEqual([['Tai nghe', 1_500_000]]);
+    expect(line()).toMatchObject({ saved: 300_000, spent: 1_500_000, percent: 100, done: true });
+    expect(s.savings[0].items?.[0].bought).toMatchObject({ date: T });
+    expect(buyWishItem(id, 'a', T)).toMatch(/đã mua/);
+  });
+
+  it('khoản không đủ: lấy hết khoản, phần thiếu trừ ví; bỏ tích hoàn lại đúng như trước', () => {
+    addSavingsGoal({ name: 'Quà', target: 0, items }, T, 1_000_000);
+    const id = goalId();
+    const before = getState();
+    buyWishItem(id, 'a', T);
+    expect(getState().balance).toBe(3_500_000);
+    expect(savedOf(getState().ledger, id)).toBe(0);
+    expect(unbuyWishItem(id, 'a')).toBeNull();
+    const s = getState();
+    expect(s.balance).toBe(before.balance);
+    expect(s.ledger).toEqual(before.ledger);
+    expect(s.savings[0].items?.[0].bought).toBeUndefined();
+  });
+
+  it('khoản chưa có tiền: cả giá trừ ví, không ghi lần rút; lần rút lúc mua không xoá lẻ được', () => {
+    addSavingsGoal({ name: 'Quà', target: 0, items }, T);
+    const id = goalId();
+    buyWishItem(id, 'b', T);
+    expect(getState().balance).toBe(4_700_000);
+    expect(getState().ledger.some((e) => e.kind === 'saving')).toBe(false);
+    depositSaving(id, 2_000_000, T);
+    buyWishItem(id, 'a', T);
+    const mv = getState().ledger.find((e) => e.kind === 'saving' && e.amount < 0)!;
+    deleteSavingMove(mv.id);
+    expect(getState().ledger.some((e) => e.id === mv.id)).toBe(true);
+  });
+
+  it('dấu đã mua hỏng bị bỏ khi nạp', () => {
+    const s = migrate({ schemaVersion: 9, savings: [{ id: 'g', name: 'Q', target: 100, createdAt: T, items: [{ id: 'x', name: 'A', price: 100, bought: { date: 5 } }] }] });
+    expect(s.savings[0].items?.[0]).toEqual({ id: 'x', name: 'A', price: 100 });
   });
 });

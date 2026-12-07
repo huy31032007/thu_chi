@@ -2196,7 +2196,10 @@ html { overflow-x: clip; }
 .wish-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wish-list .icon-btn { margin-right: -8px; }
 .wish-view { margin: 0; padding: 0; font-size: 0.9375rem; }
-.wish-view li { min-height: 36px; }
+.wish-view li { min-height: 44px; }
+.wish-check { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.wish-check .l2 { font-size: 0.75rem; }
+.is-bought .grow { text-decoration: line-through; color: var(--label-2); }
 .wish-add { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .wish-add-btn { min-width: 48px; min-height: 48px; justify-content: center; display: inline-flex; align-items: center; color: var(--accent); background: var(--accent-soft); }
 .wish-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px; }

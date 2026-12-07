@@ -1,6 +1,7 @@
 import { isValidISO, monthOf, type ISODate } from '../../core/dates';
 import { newId } from '../../core/plan';
-import { cleanItems, itemsTotal, savedOf, type SavingsGoal, type WishItem } from '../../core/savings';
+import { makeQuickExpense } from '../../core/ledger';
+import { buySplit, cleanItems, purchaseMoveIds, itemsTotal, savedOf, type SavingsGoal, type WishItem } from '../../core/savings';
 import type { SavingMove } from '../../core/types';
 import { addEntry, commit, getState, removeEntries } from '../store';
 
@@ -89,6 +90,8 @@ export function withdrawSaving(goalId: string, amount: number, date: ISODate, no
 export function deleteSavingMove(id: string) {
   const e = getState().ledger.find((x) => x.id === id);
   if (!e || e.kind !== 'saving') return;
+  // Lần rút lúc mua món: bỏ tích món đó thay vì xoá lẻ (tránh món vẫn "đã mua" mà tiền đã về).
+  if (purchaseMoveIds(getState().savings).has(id)) return;
   commit(e.amount > 0 ? 'Đã xoá lần gửi.' : 'Đã xoá lần rút.', (st) => removeEntries(st, (x) => x.id === id));
 }
 
@@ -105,4 +108,54 @@ export function deleteSavingsGoal(id: string, today: ISODate) {
     const next = { ...st, savings: st.savings.filter((g) => g.id !== id) };
     return left > 0 ? addEntry(next, move(id, -left, today, `xoá khoản ${goal.name}`)) : next;
   });
+}
+
+/**
+ * Tích "đã mua" một món: rút phần có trong khoản (lần rút ghi "mua <món>") và ghi một khoản chi đủ giá món.
+ * Khoản không đủ tiền thì phần thiếu trừ vào số dư ví.
+ */
+export function buyWishItem(goalId: string, itemId: string, date: ISODate): string | null {
+  const s = getState();
+  const goal = s.savings.find((g) => g.id === goalId);
+  const item = goal?.items?.find((x) => x.id === itemId);
+  if (!goal || !item) return 'Món này không còn trong khoản';
+  if (item.bought) return 'Món này đã đánh dấu đã mua';
+  if (!isValidISO(date)) return 'Chọn ngày hợp lệ';
+  const { fromGoal } = buySplit(item.price, savedOf(s.ledger, goalId));
+  const mv = fromGoal > 0 ? move(goalId, -fromGoal, date, `mua ${item.name}`) : null;
+  const exp = makeQuickExpense({ id: newId(), date, amount: item.price, label: item.name, sourceText: `${item.name} (tiết kiệm: ${goal.name})` });
+  const bought = { date, expenseId: exp.id, ...(mv ? { moveId: mv.id } : {}) };
+  commit(`Đã mua ${item.name}.`, (st) => {
+    let next = { ...st, savings: st.savings.map((g) => (g.id !== goalId ? g : { ...g, items: (g.items ?? []).map((x) => (x.id === itemId ? { ...x, bought } : x)) })) };
+    if (mv) next = addEntry(next, mv);
+    return addEntry(next, exp);
+  });
+  return null;
+}
+
+/** Bỏ tích "đã mua": xoá lần rút và khoản chi đã ghi lúc mua (tiền về lại khoản và ví như trước). */
+export function unbuyWishItem(goalId: string, itemId: string): string | null {
+  const goal = getState().savings.find((g) => g.id === goalId);
+  const item = goal?.items?.find((x) => x.id === itemId);
+  if (!goal || !item?.bought) return 'Món này chưa đánh dấu đã mua';
+  const ids = new Set([item.bought.expenseId, item.bought.moveId].filter((x): x is string => !!x));
+  commit(`Đã bỏ đánh dấu mua ${item.name}.`, (st) => {
+    const next = {
+      ...st,
+      savings: st.savings.map((g) =>
+        g.id !== goalId
+          ? g
+          : {
+              ...g,
+              items: (g.items ?? []).map((x) => {
+                if (x.id !== itemId) return x;
+                const { bought: _b, ...rest } = x;
+                return rest;
+              }),
+            },
+      ),
+    };
+    return removeEntries(next, (e) => ids.has(e.id));
+  });
+  return null;
 }

@@ -12,6 +12,12 @@ export interface WishItem {
   readonly name: string;
   /** Đồng, số nguyên > 0. */
   readonly price: number;
+  /**
+   * Đã mua: ngày mua và các bút toán đã ghi (để bỏ tích thì xoá đúng chúng). Mua = rút phần có trong khoản
+   * (bút toán 'saving' âm, `moveId`, có thể không có nếu khoản hết tiền) + một khoản chi nhanh đủ giá món (`expenseId`).
+   * Số dư ví vì thế chỉ giảm phần khoản không đủ.
+   */
+  readonly bought?: { readonly date: ISODate; readonly expenseId: string; readonly moveId?: string };
 }
 
 export interface SavingsGoal {
@@ -34,15 +40,33 @@ export const itemsTotal = (items: readonly WishItem[]): number => items.reduce((
 /** Bỏ món hỏng (tên trống, giá không phải số nguyên dương). */
 export function cleanItems(raw: unknown): WishItem[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (x): x is WishItem => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string' && !!x.name.trim() && Number.isSafeInteger(x.price) && x.price > 0,
-  );
+  return raw
+    .filter(
+      (x): x is WishItem => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string' && !!x.name.trim() && Number.isSafeInteger(x.price) && x.price > 0,
+    )
+    .map((x) => {
+      const b = x.bought as unknown;
+      if (b === undefined) return x;
+      const ok = !!b && typeof b === 'object' && typeof (b as { date?: unknown }).date === 'string' && typeof (b as { expenseId?: unknown }).expenseId === 'string';
+      if (ok) return x;
+      const { bought: _b, ...rest } = x;
+      return rest;
+    });
+}
+
+/** id các lần rút gắn với món đã mua (không xoá lẻ được, phải bỏ tích món). */
+export function purchaseMoveIds(goals: readonly SavingsGoal[]): Set<string> {
+  const out = new Set<string>();
+  for (const g of goals) for (const x of g.items ?? []) if (x.bought?.moveId) out.add(x.bought.moveId);
+  return out;
 }
 
 export interface SavingsLine {
   readonly goal: SavingsGoal;
-  /** Đã để dành (đồng, ≥ 0 nếu dữ liệu đúng). */
+  /** Đã để dành, tiền còn trong khoản (đồng, ≥ 0 nếu dữ liệu đúng). */
   readonly saved: number;
+  /** Tổng giá các món đã mua (đã tiêu khỏi khoản). Tiến độ = (saved + spent) / target. */
+  readonly spent: number;
   /** % mục tiêu, làm tròn, có thể > 100. */
   readonly percent: number;
   readonly remaining: number;
@@ -74,12 +98,14 @@ export function savingsLines(goals: readonly SavingsGoal[], ledger: readonly Led
   return goals.map((goal) => {
     const moves = ledger.filter((e): e is SavingMove => e.kind === 'saving' && e.goalId === goal.id);
     const saved = moves.reduce((a, e) => a + e.amount, 0);
-    const remaining = Math.max(0, goal.target - saved);
-    const done = saved >= goal.target;
+    const spent = (goal.items ?? []).reduce((a, x) => a + (x.bought ? x.price : 0), 0);
+    const have = saved + spent;
+    const remaining = Math.max(0, goal.target - have);
+    const done = have >= goal.target;
     const monthsLeft = goal.deadline ? monthsBetween(thisMonth, goal.deadline.slice(0, 7) as MonthId) : null;
     const perMonth = monthsLeft === null || done ? null : Math.ceil(remaining / Math.max(1, monthsLeft) / 1000) * 1000;
-    const percent = goal.target > 0 ? Math.round((Math.max(0, saved) / goal.target) * 100) : 0;
-    return { goal, saved, percent, remaining, done, monthsLeft, perMonth, moves };
+    const percent = goal.target > 0 ? Math.round((Math.max(0, have) / goal.target) * 100) : 0;
+    return { goal, saved, spent, percent, remaining, done, monthsLeft, perMonth, moves };
   });
 }
 
@@ -98,4 +124,10 @@ export function savingsFlowOf(ledger: readonly LedgerEntry[], m: MonthId): { dep
 /** Hạn hợp lệ: ISO date từ tháng này trở đi. */
 export function deadlineOk(d: ISODate, today: ISODate): boolean {
   return d.slice(0, 7) >= today.slice(0, 7);
+}
+
+/** Chia tiền khi mua một món giá `price` từ khoản đang có `saved`: phần lấy từ khoản và phần thiếu lấy từ ví. */
+export function buySplit(price: number, saved: number): { fromGoal: number; fromWallet: number } {
+  const fromGoal = Math.max(0, Math.min(price, saved));
+  return { fromGoal, fromWallet: price - fromGoal };
 }
